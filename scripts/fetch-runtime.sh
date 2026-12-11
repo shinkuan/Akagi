@@ -132,13 +132,22 @@ else
       tar -xzf "${TMP_UV}/${UV_FILE}" -C "${TMP_UV}" --strip-components=1
       ;;
     zip)
-      if ! command -v unzip >/dev/null 2>&1; then
-        echo "unzip not found on PATH; needed for windows targets" >&2
+      # windows-latest GHA runners dropped unzip from PATH in the 20261207 image; 7z is still there.
+      mkdir -p "${TMP_UV}/extracted"
+      if command -v unzip >/dev/null 2>&1; then
+        unzip -q "${TMP_UV}/${UV_FILE}" -d "${TMP_UV}/extracted"
+      elif command -v 7z >/dev/null 2>&1; then
+        (cd "${TMP_UV}/extracted" && 7z x -y "../${UV_FILE}" >/dev/null)
+      else
+        echo "neither unzip nor 7z found on PATH; one is needed for windows targets" >&2
         exit 1
       fi
-      unzip -q "${TMP_UV}/${UV_FILE}" -d "${TMP_UV}/extracted"
-      # uv zip layout: uv-<triple>/uv.exe
-      cp "${TMP_UV}/extracted"/uv-*/* "${TMP_UV}/" || cp "${TMP_UV}/extracted"/* "${TMP_UV}/"
+      # uv's Windows zip is flat (uv.exe at the root); a uv-<triple>/ directory is accepted too.
+      if compgen -G "${TMP_UV}/extracted/uv-*/" >/dev/null; then
+        cp "${TMP_UV}/extracted"/uv-*/* "${TMP_UV}/"
+      else
+        cp "${TMP_UV}/extracted"/* "${TMP_UV}/"
+      fi
       ;;
   esac
   cp "${TMP_UV}/${UV_BIN_NAME}" "${UV_BIN}"
