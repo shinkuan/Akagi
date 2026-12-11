@@ -482,6 +482,8 @@
       "enable_help": "When enabled, Akagi performs the bot's chosen action for you. On Mahjong Soul the action is clicked on the board and on Tenhou it is sent over the game connection; both need the Chromium capture mode and a running game tab. On Riichi City and HoloMahjong it is sent as the client's own protocol messages through the MITM proxy (no Chromium needed).",
       "platform_note": "These click-timing knobs apply to Mahjong Soul only. Tenhou, Riichi City and HoloMahjong autoplay send the action over the game connection and do not click, so they use the thinking-time model below but none of the settings above.",
       "requires_chromium": "Autoplay requires the Chromium capture mode.",
+      "keep_visible_title": "Keep the Mahjong Soul page visible",
+      "keep_visible_desc": "While autoplay runs, don't minimize the browser, switch to another tab, move it to another virtual desktop, or cover the window completely with other windows. A hidden page barely renders, so the mouse movement Mahjong Soul reports for each hand drops to almost zero.",
       "inject_warning_title": "{{platform}} autoplay risk warning",
       "inject_warning_desc": "Autoplay on {{platform}} sends the client's own protocol messages through the MITM proxy. This approach still has open safety concerns and may get your account banned. Use it at your own risk.",
       "inject_warning_ack": "I understand the risk",
