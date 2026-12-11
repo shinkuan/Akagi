@@ -8,6 +8,7 @@
     "core:window:default",
     "core:webview:default",
     "dialog:allow-open",
-    "dialog:allow-save"
+    "dialog:allow-save",
+    "notification:default"
   ]
 }

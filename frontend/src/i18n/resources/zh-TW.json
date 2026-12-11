@@ -484,6 +484,8 @@
       "requires_chromium": "自動打牌需要使用 Chromium 擷取模式。",
       "keep_visible_title": "請保持雀魂頁面可見",
       "keep_visible_desc": "自動打牌期間，不要最小化瀏覽器、不要切到其他分頁或移到其他虛擬桌面，也不要讓其他視窗完全蓋住它。頁面不可見時雀魂幾乎不更新畫面，每局回報的滑鼠移動會降到接近零。",
+      "page_hidden_title": "雀魂頁面被隱藏了",
+      "page_hidden_body": "自動打牌仍在進行，但最小化的視窗或背景分頁幾乎不更新畫面，這一局回報的滑鼠移動會降到接近零。請把頁面切回前景。",
       "inject_warning_title": "{{platform}}自動打牌風險警告",
       "inject_warning_desc": "{{platform}}的自動打牌是透過 MITM 注入遊戲封包的方式實現的,在安全性上仍有疑慮,可能導致帳號被封禁。請自行評估風險後再使用。",
       "inject_warning_ack": "我已了解風險",
