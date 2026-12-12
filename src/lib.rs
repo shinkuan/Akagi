@@ -230,6 +230,13 @@ pub fn run() {
                     analysis_cache_for_runner,
                 ));
 
+                tauri::async_runtime::spawn(
+                    state
+                        .server_messages
+                        .clone()
+                        .reset_each_game(mjai_bus.subscribe()),
+                );
+
                 // History recorder. Subscribes to the shared MjaiBus and
                 // finalises one GameRecord per `EndGame`. The platform tag
                 // is taken from the active bridge selection at startup;

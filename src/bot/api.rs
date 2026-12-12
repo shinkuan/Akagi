@@ -17,7 +17,7 @@
 //! Every response body may carry an optional `message` notice; [`check`] and
 //! [`decode`] hand it to a [`ServerMessages`] sink, which toasts it.
 
-use super::server_message::ServerMessages;
+use super::server_message::{ServerMessage, ServerMessages};
 use anyhow::{bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -640,7 +640,10 @@ pub(crate) async fn check(
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
     let raw = resp.text().await.unwrap_or_default();
-    messages.publish_body(raw.as_bytes());
+    let notice = ServerMessage::from_body(raw.as_bytes());
+    if let Some(notice) = &notice {
+        messages.publish(notice);
+    }
     let msg = serde_json::from_str::<Value>(&raw)
         .ok()
         .and_then(|v| {
@@ -648,6 +651,7 @@ pub(crate) async fn check(
                 .and_then(Value::as_str)
                 .map(|s| s.to_string())
         })
+        .or_else(|| notice.map(|n| n.text))
         .unwrap_or_else(|| raw.chars().take(200).collect());
     let code = status.as_u16();
     match retry_after {
@@ -1352,6 +1356,24 @@ mod tests {
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert_eq!(notes[0].level, crate::schema::NotifyLevel::Error);
         assert_eq!(notes[0].body.as_deref(), Some("Daily limit reached."));
+    }
+
+    /// An error body with a notice but no `error` key reads the notice's text,
+    /// not the raw JSON, into the error (it lands in the degrade toast).
+    #[tokio::test]
+    async fn an_error_without_an_error_key_uses_the_notice_text() {
+        let (base, served) = mock_http(vec![(
+            "403 Forbidden",
+            r#"{"message":{"level":"error","code":"key_expired","text":"Your key expired on 2026-12-01."}}"#.into(),
+        )]);
+        let client = ApiClient::new(&base, "K", "").unwrap();
+        let err = format!("{:#}", client.key_status().await.unwrap_err());
+        let _ = served.join();
+
+        assert!(
+            err.ends_with("HTTP 403 — Your key expired on 2026-12-01."),
+            "{err}"
+        );
     }
 
     /// The body-less revoke and the free `redeem` / `health` functions surface

@@ -107,7 +107,7 @@ pub struct BotManager {
     /// and an in-flight game-start sync can't run `uv sync` against the same
     /// venv simultaneously.
     syncs_in_flight: Arc<Mutex<HashSet<String>>>,
-    /// Inference-server notices; handed to the built-in bot, reset each game.
+    /// Inference-server notice sink, handed to the built-in bot.
     server_messages: ServerMessages,
 }
 
@@ -216,9 +216,6 @@ impl BotManager {
                 | MjaiEvent::EndGame { .. }
         ) {
             self.drop_next_own_reach = false;
-        }
-        if matches!(event, MjaiEvent::StartGame { .. }) {
-            self.server_messages.new_game();
         }
         // Spawn the runner the moment we see the bot's seat in start_game.
         if let MjaiEvent::StartGame {
@@ -1435,51 +1432,6 @@ mod tests {
         let n = notify_rx.try_recv().unwrap();
         assert_eq!(n.level, crate::schema::NotifyLevel::Error);
         assert!(n.title.contains("Bot not found"));
-    }
-
-    /// Server notices show once per game: `start_game` clears the seen codes,
-    /// whether or not a bot is configured for the game.
-    #[tokio::test]
-    async fn start_game_resets_server_message_dedup() {
-        use crate::bot::server_message::{ServerMessage, ServerMessages};
-        let notify = notify_bus();
-        let mut rx = notify.subscribe();
-        let messages = ServerMessages::new(notify.clone());
-        let mut mgr = BotManager::new(
-            Some(dummy_runtime()),
-            empty_bot_dir(),
-            cfg_with(""),
-            bot_response_bus(),
-            bot_status_bus(),
-            notify,
-            dummy_inspector(),
-            fresh_syncs(),
-        )
-        .with_server_messages(messages.clone());
-        let msg = ServerMessage {
-            level: "warning".into(),
-            code: "usage_near_limit".into(),
-            text: "80% used".into(),
-        };
-        let start_game = || MjaiEvent::StartGame {
-            names: vec!["a".into(), "b".into(), "c".into(), "d".into()],
-            kyoku_first: None,
-            aka_flag: None,
-            id: Some(0),
-            num_players: 4,
-            game_meta: None,
-        };
-
-        mgr.handle(start_game()).await.unwrap();
-        messages.publish(&msg);
-        messages.publish(&msg);
-        mgr.handle(start_game()).await.unwrap();
-        messages.publish(&msg);
-
-        let shown = std::iter::from_fn(|| rx.try_recv().ok())
-            .filter(|n| n.id.as_deref() == Some("server-message:usage_near_limit"))
-            .count();
-        assert_eq!(shown, 2, "once per game");
     }
 
     /// Regression (issue #157): switching the active bot after the manager
