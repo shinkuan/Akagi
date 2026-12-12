@@ -65,7 +65,7 @@ bridge to them.
   circuit breaker (5s → 120s): after a failed call the API is skipped for the
   window, so a dead server costs one slow turn per window instead of a request
   timeout on every decision. `native::build(actor_id, num_players, config,
-  notify_tx)` seeds the session silently; `BotManager::spawn_runner` calls it
+  notify_tx, server_messages)` seeds the session silently; `BotManager::spawn_runner` calls it
   for the reserved names, bypassing the registry / venv path entirely.
 - `api` — `ApiClient` + free `redeem`/`health`: a `reqwest` wrapper over
   the remote inference server (`/v3/react`, `/v3/key`, `/v3/models`,
@@ -105,6 +105,18 @@ bridge to them.
   id crosses the wire, and no client secret is embedded in the binary.
   Stateless like `api`; the polling state machine lives in the frontend's
   purchase store, driven through the `native_api_*` IPC commands.
+- `server_message` — the optional `message` notice
+  (`{"level", "code", "text"}`) the server may attach to any response body,
+  success or error, on every `api` and `purchase` route. `api::check` /
+  `api::decode` hand each body to a `ServerMessages` sink, which toasts the
+  text verbatim (title "Online API", toast id `server-message:<code>`) and
+  shows each `code` at most once per game; `BotManager` clears the seen set on
+  every `start_game`. One sink lives in `AppState` and is shared by the
+  `native_api_*` commands and the built-in bot, so a code is deduped across
+  endpoints. Parsing is lenient: a missing or malformed `message` is ignored
+  and never fails the response it rides on. New endpoints should go through
+  `check` + `decode` (or call `ServerMessages::publish_body` on the raw body)
+  to get notices for free.
 - `supervisor` — `run_bot_manager`: constructs the `BotManager` and drives
   its run loop off the `PostTrackerBus`. Tolerates a missing Python runtime
   — the built-in `native` bots need none.

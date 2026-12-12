@@ -265,6 +265,7 @@ pub fn run() {
                     let inspector = state.log_session.inspector();
                     let rt = runtime.clone();
                     let syncs = state.syncs_in_flight.clone();
+                    let server_messages = state.server_messages.clone();
                     state
                         .bot_manager_started
                         .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -278,6 +279,7 @@ pub fn run() {
                             inspector,
                             rt,
                             syncs,
+                            server_messages,
                         )
                         .await
                         {

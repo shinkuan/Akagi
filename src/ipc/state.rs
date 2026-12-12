@@ -17,7 +17,7 @@
 
 use crate::analysis::runner::AnalysisCache;
 use crate::autoplay::AutoplayContext;
-use crate::bot::PythonRuntime;
+use crate::bot::{PythonRuntime, ServerMessages};
 use crate::config::AppConfig;
 use crate::event_bus::{
     AnalysisBus, BotResponseBus, BotStatusBus, CaptureStatusBus, HistoryBus, MjaiBus, NotifyBus,
@@ -75,6 +75,10 @@ pub struct AppState {
     pub bot_status_bus: BotStatusBus,
     pub capture_status_bus: CaptureStatusBus,
     pub notify_bus: NotifyBus,
+    /// Toasts the inference server's response `message` notices. Shared by
+    /// the `native_api_*` commands and the built-in bot, so a code is shown
+    /// once per game whichever endpoint returned it.
+    pub server_messages: ServerMessages,
     pub analysis_bus: AnalysisBus,
     pub history_bus: HistoryBus,
 
@@ -162,6 +166,7 @@ impl AppState {
             bot_response_bus,
             bot_status_bus,
             capture_status_bus,
+            server_messages: ServerMessages::new(notify_bus.clone()),
             notify_bus,
             analysis_bus,
             history_bus,

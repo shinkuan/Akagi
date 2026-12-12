@@ -38,7 +38,8 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-use super::api::{check, http_client, normalize_base};
+use super::api::{check, decode, http_client, normalize_base};
+use super::server_message::ServerMessages;
 
 /// `create-*` calls block on PayPal upstream (the server creates the order /
 /// subscription there before answering), so give them more headroom than the
@@ -181,6 +182,7 @@ pub async fn create_order(
     proxy: &str,
     product: &str,
     redeem: bool,
+    messages: &ServerMessages,
 ) -> Result<CreatedOrder> {
     let base = normalize_base(base_url);
     let url = format!("{base}/paypal/create-order");
@@ -193,8 +195,8 @@ pub async fn create_order(
         .send()
         .await
         .context("POST /paypal/create-order")?;
-    let resp = check(resp, "create order").await?;
-    resp.json::<CreatedOrder>()
+    let resp = check(resp, "create order", messages).await?;
+    decode::<CreatedOrder>(resp, messages)
         .await
         .context("parse /paypal/create-order response")
 }
@@ -211,6 +213,7 @@ pub async fn order_result(
     proxy: &str,
     order_id: &str,
     claim: &str,
+    messages: &ServerMessages,
 ) -> Result<OrderResult> {
     let base = normalize_base(base_url);
     let url = format!("{base}/paypal/order-result");
@@ -220,8 +223,8 @@ pub async fn order_result(
         .send()
         .await
         .context("POST /paypal/order-result")?;
-    let resp = check(resp, "order result").await?;
-    resp.json::<OrderResult>()
+    let resp = check(resp, "order result", messages).await?;
+    decode::<OrderResult>(resp, messages)
         .await
         .context("parse /paypal/order-result response")
 }
@@ -233,6 +236,7 @@ pub async fn create_subscription(
     base_url: &str,
     proxy: &str,
     product: &str,
+    messages: &ServerMessages,
 ) -> Result<CreatedSubscription> {
     let base = normalize_base(base_url);
     let url = format!("{base}/paypal/create-subscription");
@@ -244,8 +248,8 @@ pub async fn create_subscription(
         .send()
         .await
         .context("POST /paypal/create-subscription")?;
-    let resp = check(resp, "create subscription").await?;
-    resp.json::<CreatedSubscription>()
+    let resp = check(resp, "create subscription", messages).await?;
+    decode::<CreatedSubscription>(resp, messages)
         .await
         .context("parse /paypal/create-subscription response")
 }
@@ -257,6 +261,7 @@ pub async fn subscription_result(
     proxy: &str,
     subscription_id: &str,
     claim: &str,
+    messages: &ServerMessages,
 ) -> Result<SubscriptionResult> {
     let base = normalize_base(base_url);
     let url = format!("{base}/paypal/subscription-result");
@@ -269,8 +274,8 @@ pub async fn subscription_result(
         .send()
         .await
         .context("POST /paypal/subscription-result")?;
-    let resp = check(resp, "subscription result").await?;
-    resp.json::<SubscriptionResult>()
+    let resp = check(resp, "subscription result", messages).await?;
+    decode::<SubscriptionResult>(resp, messages)
         .await
         .context("parse /paypal/subscription-result response")
 }
@@ -290,6 +295,7 @@ pub async fn create_checkout(
     proxy: &str,
     product: &str,
     redeem: bool,
+    messages: &ServerMessages,
 ) -> Result<CreatedCheckout> {
     let base = normalize_base(base_url);
     let url = format!("{base}/creem/create-checkout");
@@ -302,8 +308,8 @@ pub async fn create_checkout(
         .send()
         .await
         .context("POST /creem/create-checkout")?;
-    let resp = check(resp, "create checkout").await?;
-    resp.json::<CreatedCheckout>()
+    let resp = check(resp, "create checkout", messages).await?;
+    decode::<CreatedCheckout>(resp, messages)
         .await
         .context("parse /creem/create-checkout response")
 }
@@ -319,6 +325,7 @@ pub async fn checkout_result(
     proxy: &str,
     checkout_id: &str,
     claim: &str,
+    messages: &ServerMessages,
 ) -> Result<OrderResult> {
     let base = normalize_base(base_url);
     let url = format!("{base}/creem/result");
@@ -328,8 +335,8 @@ pub async fn checkout_result(
         .send()
         .await
         .context("POST /creem/result")?;
-    let resp = check(resp, "checkout result").await?;
-    resp.json::<OrderResult>()
+    let resp = check(resp, "checkout result", messages).await?;
+    decode::<OrderResult>(resp, messages)
         .await
         .context("parse /creem/result response")
 }
@@ -518,20 +525,38 @@ mod tests {
             ),
         ]);
 
-        let created = create_order(&format!("{base}/"), "", "pro-30", false)
-            .await
-            .unwrap();
+        let created = create_order(
+            &format!("{base}/"),
+            "",
+            "pro-30",
+            false,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(created.order_id, "OID1");
         assert_eq!(created.claim_secret, "S1");
 
-        let pending = order_result(&base, "", &created.order_id, &created.claim_secret)
-            .await
-            .unwrap();
+        let pending = order_result(
+            &base,
+            "",
+            &created.order_id,
+            &created.claim_secret,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(pending.status, "pending");
 
-        let ready = order_result(&base, "", &created.order_id, &created.claim_secret)
-            .await
-            .unwrap();
+        let ready = order_result(
+            &base,
+            "",
+            &created.order_id,
+            &created.claim_secret,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(ready.status, "ready");
         assert_eq!(ready.code.as_deref(), Some("code1234code5678"));
         assert!(ready.key.is_none());
@@ -561,12 +586,20 @@ mod tests {
             ),
         ]);
 
-        let created = create_order(&base, "", "pro-30", true).await.unwrap();
-        assert_eq!(created.order_id, "OID2");
-
-        let ready = order_result(&base, "", &created.order_id, &created.claim_secret)
+        let created = create_order(&base, "", "pro-30", true, &ServerMessages::default())
             .await
             .unwrap();
+        assert_eq!(created.order_id, "OID2");
+
+        let ready = order_result(
+            &base,
+            "",
+            &created.order_id,
+            &created.claim_secret,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(ready.status, "ready");
         assert_eq!(
             ready.key.as_deref(),
@@ -593,7 +626,9 @@ mod tests {
             r#"{"subscription_id":"I-2","approve_url":"https://paypal.example/sub","claim_secret":"S4"}"#.into(),
         )]);
 
-        create_subscription(&base, "", "pro-monthly").await.unwrap();
+        create_subscription(&base, "", "pro-monthly", &ServerMessages::default())
+            .await
+            .unwrap();
 
         let reqs = served.join().unwrap();
         assert!(reqs[0].contains(r#"{"product":"pro-monthly"}"#));
@@ -613,12 +648,20 @@ mod tests {
             ),
         ]);
 
-        let created = create_subscription(&base, "", "pro-monthly").await.unwrap();
-        assert_eq!(created.subscription_id, "I-1");
-
-        let ready = subscription_result(&base, "", &created.subscription_id, &created.claim_secret)
+        let created = create_subscription(&base, "", "pro-monthly", &ServerMessages::default())
             .await
             .unwrap();
+        assert_eq!(created.subscription_id, "I-1");
+
+        let ready = subscription_result(
+            &base,
+            "",
+            &created.subscription_id,
+            &created.claim_secret,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(ready.status, "ready");
         assert_eq!(
             ready.key.as_deref(),
@@ -647,18 +690,32 @@ mod tests {
             ),
         ]);
 
-        let created = create_checkout(&base, "", "pro-30", true).await.unwrap();
+        let created = create_checkout(&base, "", "pro-30", true, &ServerMessages::default())
+            .await
+            .unwrap();
         assert_eq!(created.checkout_id, "ch_A1");
         assert_eq!(created.claim_secret, "S5");
 
-        let pending = checkout_result(&base, "", &created.checkout_id, &created.claim_secret)
-            .await
-            .unwrap();
+        let pending = checkout_result(
+            &base,
+            "",
+            &created.checkout_id,
+            &created.claim_secret,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(pending.status, "pending");
 
-        let ready = checkout_result(&base, "", &created.checkout_id, &created.claim_secret)
-            .await
-            .unwrap();
+        let ready = checkout_result(
+            &base,
+            "",
+            &created.checkout_id,
+            &created.claim_secret,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(ready.status, "ready");
         assert_eq!(
             ready.key.as_deref(),
@@ -690,12 +747,18 @@ mod tests {
             ),
         ]);
 
-        let created = create_checkout(&base, "", "pro-monthly", false)
+        let created = create_checkout(&base, "", "pro-monthly", false, &ServerMessages::default())
             .await
             .unwrap();
-        let ready = checkout_result(&base, "", &created.checkout_id, &created.claim_secret)
-            .await
-            .unwrap();
+        let ready = checkout_result(
+            &base,
+            "",
+            &created.checkout_id,
+            &created.claim_secret,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(ready.status, "ready");
         assert_eq!(
             ready.key.as_deref(),
@@ -716,7 +779,9 @@ mod tests {
             "400 Bad Request",
             r#"{"error":"unknown product"}"#.into(),
         )]);
-        let err = create_order(&base, "", "nope-99", true).await.unwrap_err();
+        let err = create_order(&base, "", "nope-99", true, &ServerMessages::default())
+            .await
+            .unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("create order failed"), "got: {msg}");
         assert!(msg.contains("HTTP 400"), "got: {msg}");
@@ -729,9 +794,36 @@ mod tests {
     #[tokio::test]
     async fn order_result_wrong_claim_is_404() {
         let (base, served) = mock_http(vec![("404 Not Found", r#"{"error":"not found"}"#.into())]);
-        let err = order_result(&base, "", "OID1", "WRONG").await.unwrap_err();
+        let err = order_result(&base, "", "OID1", "WRONG", &ServerMessages::default())
+            .await
+            .unwrap_err();
         let msg = format!("{err:#}");
         assert!(msg.contains("HTTP 404"), "got: {msg}");
         served.join().unwrap();
+    }
+
+    /// A purchase poll repeats every few seconds; a notice it carries is shown
+    /// once, not on every poll.
+    #[tokio::test]
+    async fn repeated_poll_notices_show_once() {
+        let body = r#"{"status":"pending","message":{"level":"info","code":"payment_delayed","text":"PayPal is slow to confirm."}}"#;
+        let (base, served) = mock_http(vec![("200 OK", body.into()), ("200 OK", body.into())]);
+        let tx = crate::event_bus::notify_bus();
+        let mut rx = tx.subscribe();
+        let messages = ServerMessages::new(tx);
+        for _ in 0..2 {
+            let r = order_result(&base, "", "OID1", "CLAIM", &messages)
+                .await
+                .unwrap();
+            assert_eq!(r.status, "pending");
+        }
+        let _ = served.join();
+
+        let note = rx.try_recv().unwrap();
+        assert_eq!(note.id.as_deref(), Some("server-message:payment_delayed"));
+        assert!(
+            rx.try_recv().is_err(),
+            "the second poll must not toast again"
+        );
     }
 }
