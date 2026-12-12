@@ -13,6 +13,7 @@
 pub mod calibration;
 pub mod coords;
 pub mod cursor;
+pub mod visibility;
 
 use crate::autoplay::delay::{self, DecisionKind, DelayInput};
 use crate::autoplay::platform::{ActionContext, PlanResult, PlatformAutoplay, Step};

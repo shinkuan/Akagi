@@ -2,7 +2,8 @@
 //!
 //! Lifecycle:
 //! 1. `spawn` runs the chrome binary with `--user-data-dir`, a remote debugging
-//!    port, and assorted "don't be annoying" flags.
+//!    port, assorted "don't be annoying" flags, and flags that keep a covered
+//!    window rendering and a hidden page's timers unthrottled.
 //! 2. `wait_for_devtools_endpoint` polls `DevToolsActivePort` and, when the
 //!    port is known, the browser's HTTP discovery endpoint. It returns a
 //!    `ws://...` URL suitable for `chromiumoxide::Browser::connect`.
@@ -44,20 +45,25 @@ pub fn spawn(exe: &Path, profile: &Path, cfg: &ChromiumConfig) -> Result<Spawned
     if let Some(arg) = &remote_debugging.arg {
         cmd.arg(arg);
     }
+    let (disable_features, extra_args) = merge_disabled_features(&cfg.extra_args);
     cmd.arg("--no-first-run")
         .arg("--no-default-browser-check")
-        .arg("--disable-features=TranslateUI,InterestFeedContentSuggestions")
+        .arg(disable_features)
         .arg("--disable-search-engine-choice-screen")
         .arg("--disable-component-update")
         .arg("--disable-background-networking")
         .arg("--disable-sync")
         .arg("--metrics-recording-only")
-        .arg("--no-pings");
+        .arg("--no-pings")
+        // Keep covered windows rendering: Mahjong Soul reports its frames with cursor movement per kyoku.
+        .arg("--disable-backgrounding-occluded-windows")
+        .arg("--disable-background-timer-throttling")
+        .arg("--disable-renderer-backgrounding");
     if cfg!(target_os = "linux") {
         // Chromium occasionally crashes on Linux when /dev/shm is small (e.g. Docker).
         cmd.arg("--disable-dev-shm-usage");
     }
-    for extra in &cfg.extra_args {
+    for extra in extra_args {
         cmd.arg(extra);
     }
     if !cfg.start_url.is_empty() {
@@ -93,6 +99,52 @@ pub fn spawn(exe: &Path, profile: &Path, cfg: &ChromiumConfig) -> Result<Spawned
         child,
         remote_debugging_port: remote_debugging.port,
     })
+}
+
+const DISABLED_FEATURES: [&str; 4] = [
+    "TranslateUI",
+    "InterestFeedContentSuggestions",
+    "CalculateNativeWinOcclusion",
+    "IntensiveWakeUpThrottling",
+];
+
+/// One `--disable-features` holding ours and the user's, and `extra_args`
+/// without theirs: Chromium honours only the last occurrence of a switch.
+fn merge_disabled_features(extra_args: &[String]) -> (String, Vec<&String>) {
+    let mut features: Vec<&str> = DISABLED_FEATURES.to_vec();
+    let mut rest = Vec::with_capacity(extra_args.len());
+    let mut switches = true;
+    for arg in extra_args {
+        // Chromium reads everything after a bare `--` as arguments, not switches.
+        switches &= arg != "--";
+        match user_disabled_features(arg).filter(|_| switches) {
+            Some(list) => {
+                for f in list.split(',').map(str::trim).filter(|f| !f.is_empty()) {
+                    if !features.contains(&f) {
+                        features.push(f);
+                    }
+                }
+            }
+            None => rest.push(arg),
+        }
+    }
+    (format!("--disable-features={}", features.join(",")), rest)
+}
+
+/// The list of a `--disable-features` switch, in any form Chromium reads as
+/// one: a `-` prefix, no `=`, and on Windows a `/` prefix and any case.
+fn user_disabled_features(arg: &str) -> Option<&str> {
+    let name = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-'));
+    #[cfg(windows)]
+    let name = name.or_else(|| arg.strip_prefix('/'));
+    let name = name?;
+    let (key, value) = name.split_once('=').unwrap_or((name, ""));
+    let ours = if cfg!(windows) {
+        key.eq_ignore_ascii_case("disable-features")
+    } else {
+        key == "disable-features"
+    };
+    ours.then_some(value)
 }
 
 fn remote_debugging_config(extra_args: &[String]) -> Result<RemoteDebuggingConfig> {
@@ -408,6 +460,74 @@ mod tests {
         // No Default/ — should not panic, should not create anything.
         clear_session_state(dir.path());
         assert!(!dir.path().join("Default").exists());
+    }
+
+    #[test]
+    fn disabled_features_merge_into_one_switch() {
+        let extra = vec![
+            "--lang=ja".to_string(),
+            "--disable-features=Foo, TranslateUI,,Bar".to_string(),
+            "--disable-features=Baz".to_string(),
+        ];
+        let (switch, rest) = merge_disabled_features(&extra);
+        assert_eq!(
+            switch,
+            "--disable-features=TranslateUI,InterestFeedContentSuggestions,\
+             CalculateNativeWinOcclusion,IntensiveWakeUpThrottling,Foo,Bar,Baz"
+        );
+        assert_eq!(rest, vec![&extra[0]]);
+    }
+
+    #[test]
+    fn every_form_of_the_user_switch_is_merged() {
+        let extra = vec![
+            "--disable-features".to_string(),
+            "-disable-features=Foo".to_string(),
+            "--disable-featuresX=Bar".to_string(),
+        ];
+        let (switch, rest) = merge_disabled_features(&extra);
+        assert!(
+            switch.ends_with(",IntensiveWakeUpThrottling,Foo"),
+            "{switch}"
+        );
+        assert_eq!(rest, vec![&extra[2]]);
+    }
+
+    #[test]
+    fn nothing_after_a_bare_double_dash_is_a_switch() {
+        let extra = vec!["--".to_string(), "--disable-features=Foo".to_string()];
+        let (switch, rest) = merge_disabled_features(&extra);
+        assert!(!switch.contains("Foo"), "{switch}");
+        assert_eq!(rest, vec![&extra[0], &extra[1]]);
+    }
+
+    #[test]
+    fn switch_case_and_slash_follow_the_platform() {
+        let extra = vec![
+            "--Disable-Features=Foo".to_string(),
+            "/disable-features=Bar".to_string(),
+        ];
+        let (switch, rest) = merge_disabled_features(&extra);
+        if cfg!(windows) {
+            assert!(switch.ends_with(",Foo,Bar"), "{switch}");
+            assert!(rest.is_empty());
+        } else {
+            assert!(
+                !switch.contains("Foo") && !switch.contains("Bar"),
+                "{switch}"
+            );
+            assert_eq!(rest.len(), 2);
+        }
+    }
+
+    #[test]
+    fn disabled_features_without_user_list() {
+        let (switch, rest) = merge_disabled_features(&[]);
+        assert_eq!(
+            switch,
+            format!("--disable-features={}", DISABLED_FEATURES.join(","))
+        );
+        assert!(rest.is_empty());
     }
 
     #[test]

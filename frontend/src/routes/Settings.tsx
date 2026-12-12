@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useBlocker } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { getVersion } from '@tauri-apps/api/app'
 import { toast } from 'sonner'
+import { toast as severityToast } from '@/components/ui/sonner'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -808,6 +810,15 @@ function UiScaleField() {
   )
 }
 
+// A hidden page barely renders, and the client reports its frames with cursor movement per hand.
+function warnKeepMajsoulVisible(t: TFunction) {
+  severityToast.warning(t('settings.autoplay.keep_visible_title'), {
+    id: 'majsoul-keep-visible',
+    description: t('settings.autoplay.keep_visible_desc'),
+    duration: 15_000,
+  })
+}
+
 function PlatformCard({
   draft,
   setDraft,
@@ -818,11 +829,16 @@ function PlatformCard({
   onInjectedAutoplay: (kind: PlatformKind) => void
 }) {
   const { t } = useTranslation()
+  const mouseStatus = useMouseCalibrationStore((s) => s.status)
   const current = draft.platform.kind
   const setKind = (kind: PlatformKind) => {
     if (kind === current) return
     if (platformInfo(kind).autoplayInjects && (draft.autoplay?.enabled ?? false)) {
       onInjectedAutoplay(kind)
+    }
+    const next = { ...draft, platform: { kind } }
+    if (kind === 'Majsoul' && (draft.autoplay?.enabled ?? false) && !autoplayBlock(next, mouseStatus)) {
+      warnKeepMajsoulVisible(t)
     }
     // If the user hasn't customised the Chromium start URL, swap it to
     // the new platform's default so the next launch lands on the right
@@ -941,6 +957,7 @@ function AutoplayCard({
             if (v && block === 'calibrating') return
             setApField({ enabled: v })
             if (v && platformInjects) onInjectedAutoplay(draft.platform.kind)
+            if (v && isMajsoul) warnKeepMajsoulVisible(t)
           }}
         />
         <p className="text-xs text-muted-foreground">

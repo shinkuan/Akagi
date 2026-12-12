@@ -1,6 +1,7 @@
 // Runs in an isolated world: the page's own scripts share the DOM with it but
 // none of its globals or listeners. Samples the pointer once per animation
-// frame, as the client does, and hands a batch to the binding every 500 ms.
+// frame, as the client does, and hands a batch to the binding every 500 ms,
+// and at once when the page is hidden or shown.
 (() => {
   const BINDING = '__AKAGI_BINDING__';
   if (globalThis.__akagiInputInstalled) return;
@@ -18,6 +19,7 @@
   let ft = [];
   let mv = [];
   let bt = [];
+  let sentHidden = null;
 
   const canvasRect = (now) => {
     if (now - rectAt > 1000) {
@@ -67,8 +69,10 @@
   };
   requestAnimationFrame(frame);
 
-  setInterval(() => {
-    if (!ft.length && !bt.length) return;
+  // A hidden page renders no frames, so it repeats its state every tick.
+  const flush = () => {
+    const hid = document.hidden;
+    if (!ft.length && !bt.length && !hid && hid === sentHidden) return;
     const r = canvasRect(performance.now());
     const batch = {
       v: 1,
@@ -78,6 +82,7 @@
       bt,
       rw: r ? r.width : 0,
       rh: r ? r.height : 0,
+      hid,
     };
     ft = [];
     mv = [];
@@ -85,8 +90,11 @@
     t0 = 0;
     try {
       globalThis[BINDING](JSON.stringify(batch));
+      sentHidden = hid;
     } catch (_) {
       // Binding not installed in this world yet; the batch is dropped.
     }
-  }, 500);
+  };
+  document.addEventListener('visibilitychange', flush, opts);
+  setInterval(flush, 500);
 })();

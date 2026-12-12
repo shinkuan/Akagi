@@ -83,6 +83,11 @@ fn spawn_forwarders<R: Runtime>(app: AppHandle<R>, state: AppState) {
         state.autoplay_context.majsoul_mouse.status.subscribe(),
         "mouse-calibration",
     );
+    forward(
+        app.clone(),
+        state.autoplay_context.majsoul_mouse.page_hidden.subscribe(),
+        "majsoul-page-hidden",
+    );
 
     // Status buses: forward AND snapshot into AppState.
     spawn_bot_status_forwarder(app.clone(), state.clone());

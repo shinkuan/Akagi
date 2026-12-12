@@ -132,6 +132,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 // The overlay's geometry is still saved and restored, but not
@@ -261,6 +262,7 @@ pub fn run() {
                 tauri::async_runtime::spawn(autoplay::majsoul::calibration::service::run(
                     state.autoplay_context.clone(),
                     mjai_bus.clone(),
+                    state.config.clone(),
                 ));
 
                 if bot_enabled {
