@@ -36,6 +36,7 @@ use crate::bot::manifest;
 use crate::bot::registry::BotRegistry;
 use crate::bot::runner::{BotRunner, SubprocessBot};
 use crate::bot::runtime::PythonRuntime;
+use crate::bot::server_message::ServerMessages;
 use crate::bot::sync_guard::SyncGuard;
 use crate::config::AppConfig;
 use crate::event_bus::{BotResponseBus, BotStatusBus, NotifyBus, TrackedEvent};
@@ -106,6 +107,8 @@ pub struct BotManager {
     /// and an in-flight game-start sync can't run `uv sync` against the same
     /// venv simultaneously.
     syncs_in_flight: Arc<Mutex<HashSet<String>>>,
+    /// Inference-server notice sink, handed to the built-in bot.
+    server_messages: ServerMessages,
 }
 
 impl BotManager {
@@ -136,7 +139,14 @@ impl BotManager {
             notify_tx,
             inspector,
             syncs_in_flight,
+            server_messages: ServerMessages::default(),
         }
+    }
+
+    /// Route the built-in bot's server notices to `messages` (dropped otherwise).
+    pub fn with_server_messages(mut self, messages: ServerMessages) -> Self {
+        self.server_messages = messages;
+        self
     }
 
     pub fn out_tx(&self) -> &BotResponseBus {
@@ -421,6 +431,7 @@ impl BotManager {
                 self.game_num_players,
                 self.config.clone(),
                 self.notify_tx.clone(),
+                self.server_messages.clone(),
             )
             .await
             {

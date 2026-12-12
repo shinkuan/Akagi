@@ -8,6 +8,7 @@
 
 use crate::bot::registry::BotRegistry;
 use crate::bot::runtime::PythonRuntime;
+use crate::bot::server_message::ServerMessages;
 use crate::bot::BotManager;
 use crate::config::AppConfig;
 use crate::event_bus::{BotResponseBus, BotStatusBus, NotifyBus, PostTrackerBus};
@@ -38,6 +39,7 @@ pub async fn run_bot_manager(
     inspector: InspectorWriter,
     runtime: Option<PythonRuntime>,
     syncs_in_flight: Arc<Mutex<HashSet<String>>>,
+    server_messages: ServerMessages,
 ) -> Result<()> {
     let bot_dir = {
         let cfg = config.read().await;
@@ -85,7 +87,8 @@ pub async fn run_bot_manager(
         notify_bus,
         inspector,
         syncs_in_flight,
-    );
+    )
+    .with_server_messages(server_messages);
     let rx = events.subscribe();
     manager.run(rx).await
 }

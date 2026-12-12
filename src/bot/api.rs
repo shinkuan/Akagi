@@ -13,8 +13,13 @@
 //! - the IPC layer ([`crate::ipc::commands`]) calls [`redeem`],
 //!   [`ApiClient::key_status`], [`ApiClient::models`] and [`health`] so the
 //!   frontend can redeem codes and inspect a key.
+//!
+//! Every response body may carry an optional `message` notice; [`check`] and
+//! [`decode`] hand it to a [`ServerMessages`] sink, which toasts it.
 
+use super::server_message::{ServerMessage, ServerMessages};
 use anyhow::{bail, Context, Result};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -284,6 +289,9 @@ pub struct ApiClient {
     /// Per-call timeout for [`Self::react`]. Defaults to [`REACT_TIMEOUT`];
     /// overridden per session via [`Self::with_react_timeout`].
     react_timeout: Duration,
+    /// Where response `message` notices go. Drops them unless set via
+    /// [`Self::with_messages`].
+    messages: ServerMessages,
 }
 
 impl ApiClient {
@@ -297,6 +305,7 @@ impl ApiClient {
             key: key.trim().to_string(),
             http: http_client(REQUEST_TIMEOUT, proxy)?,
             react_timeout: REACT_TIMEOUT,
+            messages: ServerMessages::default(),
         })
     }
 
@@ -306,6 +315,12 @@ impl ApiClient {
     /// non-react callers (redeem/key/models) keep the default unchanged.
     pub fn with_react_timeout(mut self, timeout: Duration) -> Self {
         self.react_timeout = timeout;
+        self
+    }
+
+    /// Toast the server's response `message` notices through `messages`.
+    pub fn with_messages(mut self, messages: ServerMessages) -> Self {
+        self.messages = messages;
         self
     }
 
@@ -335,8 +350,8 @@ impl ApiClient {
             .send()
             .await
             .context("POST /v3/react")?;
-        let resp = check(resp, "react").await?;
-        resp.json::<ReactResponse>()
+        let resp = check(resp, "react", &self.messages).await?;
+        decode::<ReactResponse>(resp, &self.messages)
             .await
             .context("parse /v3/react response")
     }
@@ -351,8 +366,8 @@ impl ApiClient {
             .send()
             .await
             .context("GET /v3/key")?;
-        let resp = check(resp, "key status").await?;
-        resp.json::<KeyStatus>()
+        let resp = check(resp, "key status", &self.messages).await?;
+        decode::<KeyStatus>(resp, &self.messages)
             .await
             .context("parse /v3/key response")
     }
@@ -367,14 +382,13 @@ impl ApiClient {
             .send()
             .await
             .context("GET /v3/models")?;
-        let resp = check(resp, "models").await?;
+        let resp = check(resp, "models", &self.messages).await?;
         #[derive(Deserialize)]
         struct Wrap {
             #[serde(default)]
             models: Vec<ModelInfo>,
         }
-        Ok(resp
-            .json::<Wrap>()
+        Ok(decode::<Wrap>(resp, &self.messages)
             .await
             .context("parse /v3/models response")?
             .models)
@@ -414,8 +428,8 @@ impl ApiClient {
             .send()
             .await
             .context("POST /v3/review")?;
-        let resp = check(resp, "review submit").await?;
-        resp.json::<ReviewSubmitted>()
+        let resp = check(resp, "review submit", &self.messages).await?;
+        decode::<ReviewSubmitted>(resp, &self.messages)
             .await
             .context("parse /v3/review response")
     }
@@ -434,8 +448,8 @@ impl ApiClient {
             .send()
             .await
             .context("GET /v3/review/<id>")?;
-        let resp = check(resp, "review status").await?;
-        resp.json::<ReviewJobStatus>()
+        let resp = check(resp, "review status", &self.messages).await?;
+        decode::<ReviewJobStatus>(resp, &self.messages)
             .await
             .context("parse review status response")
     }
@@ -453,8 +467,8 @@ impl ApiClient {
             .send()
             .await
             .context("POST /v3/review/<id>/share")?;
-        let resp = check(resp, "review share").await?;
-        resp.json::<ShareIssued>()
+        let resp = check(resp, "review share", &self.messages).await?;
+        decode::<ShareIssued>(resp, &self.messages)
             .await
             .context("parse review share response")
     }
@@ -470,14 +484,13 @@ impl ApiClient {
             .send()
             .await
             .context("GET /v3/shares")?;
-        let resp = check(resp, "shares").await?;
+        let resp = check(resp, "shares", &self.messages).await?;
         #[derive(Deserialize)]
         struct Wrap {
             #[serde(default)]
             shares: Vec<ShareEntry>,
         }
-        Ok(resp
-            .json::<Wrap>()
+        Ok(decode::<Wrap>(resp, &self.messages)
             .await
             .context("parse /v3/shares response")?
             .shares)
@@ -497,7 +510,12 @@ impl ApiClient {
             .send()
             .await
             .context("DELETE /v3/shared/<id>")?;
-        check(resp, "share revoke").await?;
+        let resp = check(resp, "share revoke", &self.messages).await?;
+        // The body carries nothing but an optional `message`; the revoke has
+        // already succeeded, so a failed body read is not an error.
+        if let Ok(body) = resp.bytes().await {
+            self.messages.publish_body(&body);
+        }
         Ok(())
     }
 }
@@ -531,6 +549,7 @@ pub async fn redeem(
     code: &str,
     email: Option<&str>,
     renew_key: Option<&str>,
+    messages: &ServerMessages,
 ) -> Result<RedeemResponse> {
     let base = normalize_base(base_url);
     let http = http_client(REQUEST_TIMEOUT, proxy)?;
@@ -546,20 +565,20 @@ pub async fn redeem(
         .send()
         .await
         .context("POST /v3/redeem")?;
-    let resp = check(resp, "redeem").await?;
-    resp.json::<RedeemResponse>()
+    let resp = check(resp, "redeem", messages).await?;
+    decode::<RedeemResponse>(resp, messages)
         .await
         .context("parse /v3/redeem response")
 }
 
 /// `GET /healthz` (no auth) — liveness + aggregate load.
-pub async fn health(base_url: &str, proxy: &str) -> Result<Health> {
+pub async fn health(base_url: &str, proxy: &str, messages: &ServerMessages) -> Result<Health> {
     let base = normalize_base(base_url);
     let http = http_client(REQUEST_TIMEOUT, proxy)?;
     let url = format!("{base}/healthz");
     let resp = http.get(&url).send().await.context("GET /healthz")?;
-    let resp = check(resp, "health").await?;
-    resp.json::<Health>()
+    let resp = check(resp, "health", messages).await?;
+    decode::<Health>(resp, messages)
         .await
         .context("parse /healthz response")
 }
@@ -602,10 +621,15 @@ pub(crate) fn normalize_base(base_url: &str) -> String {
 }
 
 /// Turn a non-2xx response into a descriptive error, surfacing the server's
-/// generic `{"error": "..."}` message and any `Retry-After` hint. Success
-/// passes the response through untouched for the caller to deserialize.
-/// Shared with the purchase client ([`crate::bot::purchase`]).
-pub(crate) async fn check(resp: reqwest::Response, what: &str) -> Result<reqwest::Response> {
+/// generic `{"error": "..."}` message and any `Retry-After` hint, and toast an
+/// error body's `message` notice. Success passes the response through untouched
+/// for the caller to [`decode`]. Shared with the purchase client
+/// ([`crate::bot::purchase`]).
+pub(crate) async fn check(
+    resp: reqwest::Response,
+    what: &str,
+    messages: &ServerMessages,
+) -> Result<reqwest::Response> {
     let status = resp.status();
     if status.is_success() {
         return Ok(resp);
@@ -616,6 +640,10 @@ pub(crate) async fn check(resp: reqwest::Response, what: &str) -> Result<reqwest
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
     let raw = resp.text().await.unwrap_or_default();
+    let notice = ServerMessage::from_body(raw.as_bytes());
+    if let Some(notice) = &notice {
+        messages.publish(notice);
+    }
     let msg = serde_json::from_str::<Value>(&raw)
         .ok()
         .and_then(|v| {
@@ -623,12 +651,24 @@ pub(crate) async fn check(resp: reqwest::Response, what: &str) -> Result<reqwest
                 .and_then(Value::as_str)
                 .map(|s| s.to_string())
         })
+        .or_else(|| notice.map(|n| n.text))
         .unwrap_or_else(|| raw.chars().take(200).collect());
     let code = status.as_u16();
     match retry_after {
         Some(ra) => bail!("{what} failed: HTTP {code} — {msg} (retry after {ra}s)"),
         None => bail!("{what} failed: HTTP {code} — {msg}"),
     }
+}
+
+/// Read a successful response body, toast its optional `message` notice, and
+/// deserialize it as `T`. Shared with the purchase client.
+pub(crate) async fn decode<T: DeserializeOwned>(
+    resp: reqwest::Response,
+    messages: &ServerMessages,
+) -> Result<T> {
+    let body = resp.bytes().await?;
+    messages.publish_body(&body);
+    Ok(serde_json::from_slice(&body)?)
 }
 
 #[cfg(test)]
@@ -943,9 +983,24 @@ mod tests {
                 r#"{"status":"ok","queue_depth":0,"workers_alive":true}"#.into(),
             ),
         ]);
-        let r = redeem(&base, "", " CODE ", Some(" "), None).await.unwrap();
+        let r = redeem(
+            &base,
+            "",
+            " CODE ",
+            Some(" "),
+            None,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(r.key.as_deref(), Some("K"));
-        assert_eq!(health(&base, "").await.unwrap().status, "ok");
+        assert_eq!(
+            health(&base, "", &ServerMessages::default())
+                .await
+                .unwrap()
+                .status,
+            "ok"
+        );
 
         let reqs = served.join().unwrap();
         assert!(reqs[0].starts_with("POST /v3/redeem "), "{}", reqs[0]);
@@ -1003,9 +1058,13 @@ mod tests {
         });
         // The target host doesn't exist — the request can only succeed by
         // going through the mock proxy.
-        let h = health("http://ot.invalid:8080", &format!("socks5h://{addr}"))
-            .await
-            .unwrap();
+        let h = health(
+            "http://ot.invalid:8080",
+            &format!("socks5h://{addr}"),
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(h.status, "ok");
         let req = served.join().unwrap();
         assert!(req.starts_with("GET /healthz HTTP/1.1"), "{req}");
@@ -1019,7 +1078,13 @@ mod tests {
             "200 OK",
             r#"{"status":"ok","queue_depth":0,"workers_alive":true}"#.into(),
         )]);
-        let h = health("http://ot.invalid:8080", &proxy_base).await.unwrap();
+        let h = health(
+            "http://ot.invalid:8080",
+            &proxy_base,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(h.status, "ok");
         let reqs = served.join().unwrap();
         assert!(
@@ -1197,6 +1262,155 @@ mod tests {
         assert!(msg.contains("429"), "{msg}");
         assert!(msg.contains("rate limited"), "{msg}");
         let _ = served.join();
+    }
+
+    /// Drain every notification sent so far.
+    fn drain(
+        rx: &mut tokio::sync::broadcast::Receiver<crate::schema::Notification>,
+    ) -> Vec<crate::schema::Notification> {
+        std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    }
+
+    /// A response `message` is toasted, and neither it nor any other unknown
+    /// field (top level or inside `reaction`) disturbs the typed parse.
+    #[tokio::test]
+    async fn react_toasts_the_message_and_ignores_unknown_fields() {
+        let (base, served) = mock_http(vec![(
+            "200 OK",
+            r#"{"reaction":{"type":"dahai","actor":0,"pai":"5m","tsumogiri":false,"hint":1},
+                "candidates":[{"action":"dahai:5m","prob":0.9,"rank":1}],"model":"4p-x",
+                "message":{"level":"warning","code":"usage_near_limit","text":"You have used 6400 of your 8000 requests today (80%)."},
+                "added_later":{"nested":[1,2]}}"#
+                .into(),
+        )]);
+        let tx = crate::event_bus::notify_bus();
+        let mut rx = tx.subscribe();
+        let client = ApiClient::new(&base, "K", "")
+            .unwrap()
+            .with_messages(ServerMessages::new(tx));
+        let resp = client.react(None, 0, vec![]).await.unwrap();
+        let _ = served.join();
+
+        assert_eq!(resp.model.as_deref(), Some("4p-x"));
+        assert_eq!(resp.candidates.len(), 1);
+        let ev: crate::schema::MjaiEvent = serde_json::from_value(resp.reaction.unwrap()).unwrap();
+        assert!(matches!(ev, crate::schema::MjaiEvent::Dahai { ref pai, .. } if pai == "5m"));
+
+        let notes = drain(&mut rx);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(notes[0].level, crate::schema::NotifyLevel::Warn);
+        assert_eq!(
+            notes[0].id.as_deref(),
+            Some("server-message:usage_near_limit")
+        );
+        assert!(notes[0]
+            .body
+            .as_deref()
+            .unwrap()
+            .contains("6400 of your 8000"));
+    }
+
+    /// A malformed `message` is dropped silently; it must never fail the
+    /// response it rides on (a failed react parse would fall back to the local
+    /// model on every move).
+    #[tokio::test]
+    async fn a_malformed_message_never_fails_the_response() {
+        let bodies = [
+            r#"{"reaction":{"type":"none"},"message":"plain string"}"#,
+            r#"{"reaction":{"type":"none"},"message":{"level":3,"code":"x","text":"t"}}"#,
+            r#"{"reaction":{"type":"none"},"message":{"code":"x"}}"#,
+            r#"{"reaction":{"type":"none"},"message":[1,2]}"#,
+        ];
+        let (base, served) = mock_http(bodies.iter().map(|b| ("200 OK", b.to_string())).collect());
+        let tx = crate::event_bus::notify_bus();
+        let mut rx = tx.subscribe();
+        let client = ApiClient::new(&base, "K", "")
+            .unwrap()
+            .with_messages(ServerMessages::new(tx));
+        for body in bodies {
+            let resp = client.react(None, 0, vec![]).await;
+            assert!(resp.unwrap().reaction.is_some(), "{body}");
+        }
+        let _ = served.join();
+        assert!(drain(&mut rx).is_empty());
+    }
+
+    /// Error bodies carry notices too (e.g. a limit reached); the error itself
+    /// still surfaces the server's `error` text.
+    #[tokio::test]
+    async fn an_error_body_message_is_toasted_and_the_error_kept() {
+        let (base, served) = mock_http(vec![(
+            "429 Too Many Requests",
+            r#"{"error":"rate limited","message":{"level":"error","code":"usage_limit_reached","text":"Daily limit reached."}}"#.into(),
+        )]);
+        let tx = crate::event_bus::notify_bus();
+        let mut rx = tx.subscribe();
+        let client = ApiClient::new(&base, "K", "")
+            .unwrap()
+            .with_messages(ServerMessages::new(tx));
+        let err = client.react(None, 0, vec![]).await.unwrap_err();
+        let _ = served.join();
+
+        assert!(format!("{err:#}").contains("rate limited"), "{err:#}");
+        let notes = drain(&mut rx);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert_eq!(notes[0].level, crate::schema::NotifyLevel::Error);
+        assert_eq!(notes[0].body.as_deref(), Some("Daily limit reached."));
+    }
+
+    /// An error body with a notice but no `error` key reads the notice's text,
+    /// not the raw JSON, into the error (it lands in the degrade toast).
+    #[tokio::test]
+    async fn an_error_without_an_error_key_uses_the_notice_text() {
+        let (base, served) = mock_http(vec![(
+            "403 Forbidden",
+            r#"{"message":{"level":"error","code":"key_expired","text":"Your key expired on 2026-12-01."}}"#.into(),
+        )]);
+        let client = ApiClient::new(&base, "K", "").unwrap();
+        let err = format!("{:#}", client.key_status().await.unwrap_err());
+        let _ = served.join();
+
+        assert!(
+            err.ends_with("HTTP 403 — Your key expired on 2026-12-01."),
+            "{err}"
+        );
+    }
+
+    /// The body-less revoke and the free `redeem` / `health` functions surface
+    /// notices too.
+    #[tokio::test]
+    async fn revoke_redeem_and_health_toast_messages() {
+        let note = |code: &str| {
+            format!(r#""message":{{"level":"info","code":"{code}","text":"{code} text"}}"#)
+        };
+        let (base, served) = mock_http(vec![
+            ("200 OK", format!("{{{}}}", note("a"))),
+            (
+                "200 OK",
+                format!(r#"{{"key":"K","plan":"basic",{}}}"#, note("b")),
+            ),
+            ("200 OK", format!(r#"{{"status":"ok",{}}}"#, note("c"))),
+        ]);
+        let tx = crate::event_bus::notify_bus();
+        let mut rx = tx.subscribe();
+        let messages = ServerMessages::new(tx);
+        ApiClient::new(&base, "K", "")
+            .unwrap()
+            .with_messages(messages.clone())
+            .revoke_share("abc123")
+            .await
+            .unwrap();
+        redeem(&base, "", "CODE", None, None, &messages)
+            .await
+            .unwrap();
+        health(&base, "", &messages).await.unwrap();
+        let _ = served.join();
+
+        let ids: Vec<_> = drain(&mut rx).into_iter().filter_map(|n| n.id).collect();
+        assert_eq!(
+            ids,
+            ["server-message:a", "server-message:b", "server-message:c"]
+        );
     }
 
     /// Manual smoke test against a **live** inference server — ignored by

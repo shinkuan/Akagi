@@ -41,6 +41,7 @@
 
 use crate::bot::api::{ApiClient, Candidate};
 use crate::bot::runner::BotRunner;
+use crate::bot::server_message::ServerMessages;
 use crate::bot::types::BotResponse;
 use crate::config::{AppConfig, NativeApiConfig};
 use crate::event_bus::NotifyBus;
@@ -98,9 +99,10 @@ pub async fn build(
     num_players: u8,
     config: Arc<RwLock<AppConfig>>,
     notify_tx: NotifyBus,
+    server_messages: ServerMessages,
 ) -> Result<Box<dyn BotRunner>> {
     let initial = config.read().await.bot.api.clone();
-    let mut bot = NativeBot::new(actor_id, num_players, config, notify_tx)?;
+    let mut bot = NativeBot::new(actor_id, num_players, config, notify_tx, server_messages)?;
     bot.apply_api_config(&initial, Announce::Silently);
     Ok(Box::new(bot))
 }
@@ -194,6 +196,8 @@ pub struct NativeBot {
     /// Toast channel — tells the user when cloud inference turns on/off, breaks,
     /// and recovers.
     notify_tx: NotifyBus,
+    /// Sink for the server's response `message` notices, given to each client.
+    server_messages: ServerMessages,
     /// `Some` while cloud inference is configured (`enabled` + URL + key).
     api: Option<ApiSession>,
     /// The (base_url, key, proxy, model) tuple that last failed client build
@@ -213,6 +217,7 @@ impl NativeBot {
         num_players: u8,
         config: Arc<RwLock<AppConfig>>,
         notify_tx: NotifyBus,
+        server_messages: ServerMessages,
     ) -> Result<Self> {
         let engine = native_bot::defaults::engine(num_players, actor_id)?;
         Ok(Self {
@@ -222,6 +227,7 @@ impl NativeBot {
             config,
             stream: Vec::new(),
             notify_tx,
+            server_messages,
             api: None,
             api_failed: None,
             breaker: Breaker::new(),
@@ -285,7 +291,9 @@ impl NativeBot {
             Ok(client) => {
                 self.api_failed = None;
                 self.api = Some(ApiSession {
-                    client: client.with_react_timeout(cfg.effective_react_timeout()),
+                    client: client
+                        .with_react_timeout(cfg.effective_react_timeout())
+                        .with_messages(self.server_messages.clone()),
                     base_url: base_url.to_string(),
                     key: key.to_string(),
                     proxy: proxy.to_string(),
@@ -1088,7 +1096,8 @@ mod tests {
     /// Build the runner the way `build()` does (seeding the session silently).
     async fn bot_with(config: Arc<RwLock<AppConfig>>, notify: NotifyBus) -> NativeBot {
         let initial = config.read().await.bot.api.clone();
-        let mut bot = NativeBot::new(0, 4, config, notify).unwrap();
+        let messages = ServerMessages::new(notify.clone());
+        let mut bot = NativeBot::new(0, 4, config, notify, messages).unwrap();
         bot.apply_api_config(&initial, Announce::Silently);
         bot
     }
@@ -1501,6 +1510,43 @@ mod tests {
             "follow-up must append the reach: {}",
             reqs[1]
         );
+    }
+
+    /// Both calls of a reach two-step carry the same notice; the built-in bot's
+    /// client surfaces it, once.
+    #[tokio::test]
+    async fn a_react_notice_is_toasted_once_per_code() {
+        let msg = r#""message":{"level":"warning","code":"usage_near_limit","text":"80% of today's requests used."}"#;
+        let (base, served) = mock_http(vec![
+            (
+                "200 OK",
+                format!(r#"{{"reaction":{{"type":"reach","actor":0}},{msg}}}"#),
+            ),
+            (
+                "200 OK",
+                format!(
+                    r#"{{"reaction":{{"type":"dahai","actor":0,"pai":"1p","tsumogiri":false}},{msg}}}"#
+                ),
+            ),
+        ]);
+        let notify = crate::event_bus::notify_bus();
+        let mut rx = notify.subscribe();
+        let mut bot = bot_with(cfg_api(&base), notify).await;
+
+        let resp = bot.react(&opening()).await.unwrap();
+        assert_eq!(
+            resp.action,
+            MjaiEvent::Reach {
+                actor: 0,
+                pai: Some("1p".into()),
+            }
+        );
+        assert_eq!(served.join().unwrap().len(), 2);
+
+        let notices: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter(|n| n.id.as_deref() == Some("server-message:usage_near_limit"))
+            .collect();
+        assert_eq!(notices.len(), 1, "{notices:?}");
     }
 
     /// If the follow-up call dies, we must still name a discard (from the local
@@ -2244,12 +2290,22 @@ mod tests {
         let notify = crate::event_bus::notify_bus();
         let mut rx = notify.subscribe();
 
-        assert!(build(0, 4, cfg_off(), notify.clone()).await.is_ok());
+        assert!(
+            build(0, 4, cfg_off(), notify.clone(), ServerMessages::default())
+                .await
+                .is_ok()
+        );
 
         let on = cfg_api(UNREACHABLE_BASE_URL);
         assert!(on.read().await.bot.api.is_active());
-        assert!(build(0, 4, on.clone(), notify.clone()).await.is_ok());
-        assert!(build(0, 3, on, notify).await.is_ok());
+        assert!(
+            build(0, 4, on.clone(), notify.clone(), ServerMessages::default())
+                .await
+                .is_ok()
+        );
+        assert!(build(0, 3, on, notify, ServerMessages::default())
+            .await
+            .is_ok());
 
         assert!(rx.try_recv().is_err(), "seeding the session must be silent");
     }

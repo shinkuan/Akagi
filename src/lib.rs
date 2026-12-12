@@ -230,6 +230,13 @@ pub fn run() {
                     analysis_cache_for_runner,
                 ));
 
+                tauri::async_runtime::spawn(
+                    state
+                        .server_messages
+                        .clone()
+                        .reset_each_game(mjai_bus.subscribe()),
+                );
+
                 // History recorder. Subscribes to the shared MjaiBus and
                 // finalises one GameRecord per `EndGame`. The platform tag
                 // is taken from the active bridge selection at startup;
@@ -265,6 +272,7 @@ pub fn run() {
                     let inspector = state.log_session.inspector();
                     let rt = runtime.clone();
                     let syncs = state.syncs_in_flight.clone();
+                    let server_messages = state.server_messages.clone();
                     state
                         .bot_manager_started
                         .store(true, std::sync::atomic::Ordering::SeqCst);
@@ -278,6 +286,7 @@ pub fn run() {
                             inspector,
                             rt,
                             syncs,
+                            server_messages,
                         )
                         .await
                         {
