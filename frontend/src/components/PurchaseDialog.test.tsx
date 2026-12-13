@@ -25,7 +25,7 @@ const KEY = 'a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6'
 
 const start = vi.fn()
 
-function open(currentKey = KEY) {
+function open(currentKey = KEY, term = 'bots.api.buy_term_30d') {
   render(
     <PurchaseDialog
       baseUrl="https://mjapi.example.test"
@@ -36,8 +36,8 @@ function open(currentKey = KEY) {
       onUpgraded={() => {}}
     />,
   )
-  // Pro is listed first, so the first 30-day card is pro-30.
-  fireEvent.click(screen.getAllByText('bots.api.buy_term_30d')[0])
+  // Pro is listed first, so the first card of each term is the Pro one.
+  fireEvent.click(screen.getAllByText(term)[0])
 }
 
 const buyButton = () => screen.getByText('bots.api.buy_submit').closest('button')!
@@ -112,6 +112,23 @@ describe('PurchaseDialog — asking before paying', () => {
     fireEvent.click(buyButton())
     expect(screen.queryByText('bots.api.buy_confirm_title')).toBeNull()
     expect(start).toHaveBeenCalledWith(expect.objectContaining({ renewKey: undefined }))
+  })
+
+  it('warns a Max key holder before buying Pro, one-time or subscription', async () => {
+    invoke.mockResolvedValue({ plan: 'max', expires_at: '2027-01-01 00:00:00' })
+    open(KEY, 'bots.api.buy_term_monthly')
+    await waitFor(() => expect(buyButton().disabled).toBe(false))
+
+    fireEvent.click(buyButton())
+    expect(screen.getByText('bots.api.buy_downgrade_title')).toBeTruthy()
+    fireEvent.click(screen.getByText('common.cancel'))
+    expect(start).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getAllByText('bots.api.buy_term_30d')[0])
+    fireEvent.click(buyButton())
+    fireEvent.click(screen.getByText('bots.api.buy_downgrade_confirm'))
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ renewKey: undefined }))
+    expect(screen.queryByText('bots.api.buy_confirm_title')).toBeNull()
   })
 
   it('holds the buy button until the key check answers', () => {
