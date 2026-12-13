@@ -37,6 +37,7 @@ import { PurchaseDialog } from '@/components/PurchaseDialog'
 import { useConfigStore } from '@/stores/configStore'
 import { usePurchaseStore, type PurchasePhase } from '@/stores/purchaseStore'
 import { effectiveProxy, isValidProxyUrl } from '@/lib/proxy'
+import { planLabel } from '@/lib/products'
 import { useKeyStatus } from '@/hooks/useKeyStatus'
 import type { ApiHealth, KeyStatus, ModelInfo, NativeApiConfig, RedeemResponse } from '@/types'
 
@@ -473,7 +474,7 @@ export function NativeApiFields({
 
         {status && (
           <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-md border border-border p-3 text-sm sm:grid-cols-3">
-            <Kv label={t('bots.api.plan')} value={status.plan || '—'} />
+            <Kv label={t('bots.api.plan')} value={planLabel(status.plan)} />
             <Kv label={t('bots.api.expires')} value={status.expires_at || '—'} />
             <Kv label={t('bots.api.usage')} value={`${status.usage_today} / ${status.rpd}`} />
             <Kv label={t('bots.api.rpm')} value={String(status.rpm)} />
@@ -610,7 +611,8 @@ function RedeemDialog({
   // Same default as the purchase dialog: whoever redeems a code while already
   // holding a LIVE key almost always wants more time on it, not a second
   // credential — so renewal defaults ON when the key checks out (with the
-  // reminder banner below). A code's plan isn't knowable up front, but a
+  // reminder banner below). A code's plan isn't knowable up front: a
+  // higher-plan code upgrades the key (the banner says so), and any other
   // cross-plan renew is rejected with a 400 *without consuming the code*, so
   // the default is safe even then; an explicit toggle always wins.
   const keyStatus = useKeyStatus(baseUrl, proxy, currentKey)
@@ -638,10 +640,16 @@ function RedeemDialog({
       })
       if (resp.key) {
         onNewKey(resp.key)
-        setDone(t('bots.api.redeem_new_key', { last4: resp.key_last4, plan: resp.plan }))
+        setDone(t('bots.api.redeem_new_key', { last4: resp.key_last4, plan: planLabel(resp.plan) }))
         toast.success(t('bots.api.redeem_ok'))
       } else {
-        setDone(t('bots.api.redeemed_extended', { last4: resp.key_last4, expires: resp.expires_at }))
+        setDone(
+          t('bots.api.redeemed_extended', {
+            last4: resp.key_last4,
+            plan: planLabel(resp.plan),
+            expires: resp.expires_at,
+          }),
+        )
         toast.success(t('bots.api.redeem_ok'))
       }
     } catch (e) {
