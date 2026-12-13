@@ -84,3 +84,33 @@ export async function persistApiConfig(api: NativeApiConfig): Promise<void> {
   store.setConfig(next)
   if (switched) toast.info(i18n.t('bots.api.native_selected'))
 }
+
+/**
+ * `api` with both model slots cleared, or null when they already are. An
+ * empty slot lets the server serve that game with the key's plan default
+ * (Max: Mushin), so this is applied when a key is new or its plan changed.
+ */
+export function withPlanDefaultModels(api: NativeApiConfig): NativeApiConfig | null {
+  if (api.model_4p.trim() === '' && api.model_3p.trim() === '') return null
+  return { ...api, model_4p: '', model_3p: '' }
+}
+
+export function announcePlanDefault(): void {
+  // One id: overlapping reset paths replace each other's toast.
+  toast.info(i18n.t('bots.api.models_plan_default'), { id: 'api-model-reset' })
+}
+
+/**
+ * {@link withPlanDefaultModels} on the stored config, for a plan change the
+ * settings form didn't handle itself (a purchase finishing in the
+ * background, or the Bots page, whose draft folds in stored changes). Does
+ * nothing unless `key` is the stored key.
+ */
+export async function resetStoredModels(key: string): Promise<void> {
+  const api = useConfigStore.getState().config?.bot.api
+  if (!api || api.key.trim() !== key.trim()) return
+  const next = withPlanDefaultModels(api)
+  if (next === null) return
+  await persistApiConfig(next)
+  announcePlanDefault()
+}

@@ -2,9 +2,15 @@ import { create } from 'zustand'
 import i18n from 'i18next'
 import { invoke } from '@/lib/tauri'
 import { openExternal } from '@/lib/external'
-import { persistApiConfig } from '@/lib/nativeApi'
+import {
+  announcePlanDefault,
+  persistApiConfig,
+  resetStoredModels,
+  withPlanDefaultModels,
+} from '@/lib/nativeApi'
 import { toast } from '@/components/ui/sonner'
 import { useConfigStore } from '@/stores/configStore'
+import { useKeyRevisionStore } from '@/stores/keyRevisionStore'
 import type { Product } from '@/lib/products'
 import type {
   CreatedCheckout,
@@ -81,6 +87,8 @@ type StartOpts = {
   provider: PaymentProvider
   /** One-time purchases: stack the bought time onto this existing key. */
   renewKey?: string
+  /** `renewKey`'s plan before the purchase; null when unknown (expired or unverified). */
+  fromPlan?: string | null
 }
 
 type PurchaseStore = {
@@ -100,7 +108,8 @@ type PurchaseStore = {
   /** New expiry (one-time) or next billing date (subscription). */
   until: string | null
   /** Machine-readable failure: a server status (`refunded`, `cancelled`, …)
-   *  or `create` / `claim` / `timeout` / `redeem` for client-side stops. */
+   *  or `create` / `renew_refused` / `claim` / `timeout` / `redeem` for
+   *  client-side stops. */
   failCode: string | null
   /** Raw error detail to show under the failure message. */
   error: string | null
@@ -109,6 +118,7 @@ type PurchaseStore = {
   /** True once a mounted dialog has routed the key into its editor. */
   deliveredToUi: boolean
   renewKey: string | null
+  fromPlan: string | null
 
   start: (opts: StartOpts) => void
   /** From `redeem_failed`: retry `/v3/redeem`, optionally dropping the
@@ -118,9 +128,21 @@ type PurchaseStore = {
   /** Stop polling and clear the purchase. Only offered by the UI while
    *  approving (nothing paid yet) or from a terminal phase. */
   dismiss: () => void
+  /** From `renew_refused`: start the same purchase again as a new key. */
+  buyAsNewKey: () => void
   /** The mounted dialog's onNewKey sink; null when no dialog is open. */
   setClaimSink: (cb: ((key: string) => void) | null) => void
+  /** The mounted dialog's onUpgraded sink; null when no dialog is open. */
+  setUpgradeSink: (cb: ((key: string) => void) | null) => void
   markDeliveredToUi: () => void
+}
+
+/**
+ * Whether a failed create call is the server refusing the `renew_key` (the
+ * redeem's 400) rather than the product or the request.
+ */
+export function isRenewRefusal(msg: string): boolean {
+  return msg.includes('HTTP 400') && !/unknown product|bad request/i.test(msg)
 }
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null
@@ -129,6 +151,7 @@ let startedAt = 0
 /** Guards stale async work after dismiss()/start() resets the machine. */
 let generation = 0
 let claimSink: ((key: string) => void) | null = null
+let upgradeSink: ((key: string) => void) | null = null
 
 function clearTimer() {
   if (pollTimer !== null) {
@@ -157,6 +180,7 @@ const initial = {
   persistedFallback: false,
   deliveredToUi: false,
   renewKey: null,
+  fromPlan: null,
 }
 
 export const usePurchaseStore = create<PurchaseStore>((set, get) => {
@@ -180,8 +204,14 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
       if (cfg) {
         // `enabled: true` matches the dialog path (adoptNewKey): a bought key
         // should start serving inference without a manual toggle.
-        void persistApiConfig({ ...cfg.bot.api, key, enabled: true }).then(
-          () => set({ persistedFallback: true }),
+        // A new key also leaves the models to its plan's defaults.
+        const enabled = { ...cfg.bot.api, key, enabled: true }
+        const next = withPlanDefaultModels(enabled) ?? enabled
+        void persistApiConfig(next).then(
+          () => {
+            set({ persistedFallback: true })
+            if (next !== enabled) announcePlanDefault()
+          },
           () => {
             /* key stays visible in the store; email is the backstop */
           },
@@ -210,13 +240,21 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
       } else {
         // Time stacked onto the existing key — nothing new to save.
         clearTimer()
+        const plan = resp.plan || s.plan
         set({
           phase: 'done',
           extendedLast4: resp.key_last4 || null,
-          plan: resp.plan || s.plan,
+          plan,
           until: resp.expires_at || null,
         })
         toast.success(i18n.t('bots.api.buy_ok'))
+        useKeyRevisionStore.getState().bump()
+        // A known plan change leaves the models to the new plan's defaults;
+        // with the previous plan unknown (expired key), they stay.
+        if (s.renewKey && s.fromPlan !== null && s.fromPlan !== plan) {
+          if (upgradeSink) upgradeSink(s.renewKey)
+          else void resetStoredModels(s.renewKey).catch(() => {})
+        }
       }
     } catch (e) {
       if (gen !== generation) return
@@ -387,6 +425,7 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
         baseUrl: opts.baseUrl,
         proxy: opts.proxy,
         renewKey,
+        fromPlan: renewKey !== null ? (opts.fromPlan ?? null) : null,
       })
       void (async () => {
         try {
@@ -400,6 +439,7 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
               // ignore the flag (they always deliver the key), so `false`
               // there is correct and simply omitted from the wire.
               redeem: opts.product.kind === 'onetime' && renewKey === null,
+              renewKey: renewKey ?? undefined,
             })
             if (gen !== generation) return
             activeIds = { checkoutId: o.checkout_id, claim: o.claim_secret }
@@ -414,6 +454,9 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
               // /v3/redeem at an existing key. Server-side redeem is what puts
               // the KEY in the buyer's backup email instead of a spent code.
               redeem: renewKey === null,
+              // The server refuses a key that can't take the product here,
+              // before any payment, with the redeem's own 400.
+              renewKey: renewKey ?? undefined,
             })
             if (gen !== generation) return
             activeIds = { orderId: o.order_id, claim: o.claim_secret }
@@ -433,7 +476,8 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
           schedulePoll(gen)
         } catch (e) {
           if (gen !== generation) return
-          fail('create', String(e))
+          const msg = String(e)
+          fail(renewKey !== null && isRenewRefusal(msg) ? 'renew_refused' : 'create', msg)
         }
       })()
     },
@@ -449,6 +493,12 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
       if (url) openExternal(url)
     },
 
+    buyAsNewKey: () => {
+      const s = get()
+      if (s.phase !== 'failed' || s.failCode !== 'renew_refused' || !s.product) return
+      get().start({ baseUrl: s.baseUrl, proxy: s.proxy, product: s.product, provider: s.provider })
+    },
+
     dismiss: () => {
       clearTimer()
       generation += 1
@@ -458,6 +508,10 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
 
     setClaimSink: (cb) => {
       claimSink = cb
+    },
+
+    setUpgradeSink: (cb) => {
+      upgradeSink = cb
     },
 
     markDeliveredToUi: () => set({ deliveredToUi: true }),

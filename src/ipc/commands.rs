@@ -1746,13 +1746,15 @@ pub async fn native_api_revoke_share(
 /// `redeem: true` has the server turn the prepaid code into an API key
 /// itself, so the poll and the buyer's email both carry the key. Pass `false`
 /// only to renew an existing key, which needs the raw code for
-/// `/v3/redeem`'s `renew_key`.
+/// `/v3/redeem`'s `renew_key`; pass that key as `renew_key` too, so the
+/// server refuses a key that can't take the product before any payment.
 #[tauri::command]
 pub async fn native_api_create_order(
     base_url: String,
     proxy: Option<String>,
     product: String,
     redeem: bool,
+    renew_key: Option<String>,
     state: State<'_, AppState>,
 ) -> CmdResult<crate::bot::purchase::CreatedOrder> {
     crate::bot::purchase::create_order(
@@ -1760,6 +1762,7 @@ pub async fn native_api_create_order(
         proxy.as_deref().unwrap_or(""),
         &product,
         redeem,
+        renew_key.as_deref(),
         &state.server_messages,
     )
     .await
@@ -1832,14 +1835,16 @@ pub async fn native_api_subscription_result(
 /// endpoint for both one-time and subscription products. Not idempotent —
 /// each call opens a fresh checkout.
 ///
-/// `redeem` mirrors `native_api_create_order`: one-time products only,
-/// `true` has the poll return the API key directly instead of a redeem code.
+/// `redeem` and `renew_key` mirror `native_api_create_order`: one-time
+/// products only, `true` has the poll return the API key directly instead of
+/// a redeem code.
 #[tauri::command]
 pub async fn native_api_create_checkout(
     base_url: String,
     proxy: Option<String>,
     product: String,
     redeem: bool,
+    renew_key: Option<String>,
     state: State<'_, AppState>,
 ) -> CmdResult<crate::bot::purchase::CreatedCheckout> {
     crate::bot::purchase::create_checkout(
@@ -1847,6 +1852,7 @@ pub async fn native_api_create_checkout(
         proxy.as_deref().unwrap_or(""),
         &product,
         redeem,
+        renew_key.as_deref(),
         &state.server_messages,
     )
     .await

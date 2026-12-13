@@ -127,6 +127,9 @@ struct CreateOrderRequest<'a> {
     /// Redeem the code into a key server-side. Serialized as a real JSON
     /// bool on purpose — the server rejects `1` / `"true"` with a `400`.
     redeem: bool,
+    /// The key the code will top up; see [`create_order`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    renew_key: Option<&'a str>,
 }
 
 /// Subscriptions always hand back a key, so there is no `redeem` knob here.
@@ -144,6 +147,16 @@ struct CreateCheckoutRequest<'a> {
     /// field would risk a `400 bad request` (as with PayPal subscriptions).
     #[serde(skip_serializing_if = "is_false")]
     redeem: bool,
+    /// The key the code will top up; see [`create_checkout`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    renew_key: Option<&'a str>,
+}
+
+/// The `renew_key` to send: only with `redeem: false`, and never blank.
+fn renew_target(redeem: bool, renew_key: Option<&str>) -> Option<&str> {
+    renew_key
+        .map(str::trim)
+        .filter(|k| !redeem && !k.is_empty())
 }
 
 fn is_false(b: &bool) -> bool {
@@ -177,11 +190,17 @@ struct SubscriptionResultRequest<'a> {
 /// email — carries: `true` for the API key itself, `false` for a redeem code
 /// the caller must exchange. Pass `false` only when the code is needed as a
 /// code, i.e. to renew an existing key through `/v3/redeem`'s `renew_key`.
+///
+/// `renew_key` names that key up front: the server checks it the way the
+/// redeem will and answers the redeem's `400` before any order exists, so a
+/// key that can't take the product is refused before payment. Sent only with
+/// `redeem: false` (the server rejects the pair otherwise).
 pub async fn create_order(
     base_url: &str,
     proxy: &str,
     product: &str,
     redeem: bool,
+    renew_key: Option<&str>,
     messages: &ServerMessages,
 ) -> Result<CreatedOrder> {
     let base = normalize_base(base_url);
@@ -191,6 +210,7 @@ pub async fn create_order(
         .json(&CreateOrderRequest {
             product: product.trim(),
             redeem,
+            renew_key: renew_target(redeem, renew_key),
         })
         .send()
         .await
@@ -289,12 +309,14 @@ pub async fn subscription_result(
 /// the key) and follows the PayPal semantics: `true` → the later
 /// [`checkout_result`] poll carries the API key itself; `false` → it carries
 /// a redeem code for `/v3/redeem` (needed to renew an existing key via
-/// `renew_key`).
+/// `renew_key`). `renew_key` is pre-checked as in [`create_order`]; the
+/// server ignores it for a subscription.
 pub async fn create_checkout(
     base_url: &str,
     proxy: &str,
     product: &str,
     redeem: bool,
+    renew_key: Option<&str>,
     messages: &ServerMessages,
 ) -> Result<CreatedCheckout> {
     let base = normalize_base(base_url);
@@ -304,6 +326,7 @@ pub async fn create_checkout(
         .json(&CreateCheckoutRequest {
             product: product.trim(),
             redeem,
+            renew_key: renew_target(redeem, renew_key),
         })
         .send()
         .await
@@ -422,11 +445,23 @@ mod tests {
         let v = serde_json::to_value(CreateOrderRequest {
             product: "pro-30",
             redeem: true,
+            renew_key: None,
         })
         .unwrap();
         assert_eq!(v, serde_json::json!({"product": "pro-30", "redeem": true}));
         // `redeem` must be a JSON bool — the server rejects `1` / `"true"`.
         assert!(v["redeem"].is_boolean());
+
+        let v = serde_json::to_value(CreateOrderRequest {
+            product: "max-30",
+            redeem: false,
+            renew_key: Some("KEY"),
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"product": "max-30", "redeem": false, "renew_key": "KEY"})
+        );
 
         // Subscriptions always yield a key; they take no `redeem` knob, and
         // sending one would be a malformed body.
@@ -484,13 +519,26 @@ mod tests {
         let v = serde_json::to_value(CreateCheckoutRequest {
             product: "pro-monthly",
             redeem: false,
+            renew_key: None,
         })
         .unwrap();
         assert_eq!(v, serde_json::json!({"product": "pro-monthly"}));
 
         let v = serde_json::to_value(CreateCheckoutRequest {
+            product: "max-30",
+            redeem: false,
+            renew_key: Some("KEY"),
+        })
+        .unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({"product": "max-30", "renew_key": "KEY"})
+        );
+
+        let v = serde_json::to_value(CreateCheckoutRequest {
             product: "pro-30",
             redeem: true,
+            renew_key: None,
         })
         .unwrap();
         assert_eq!(v, serde_json::json!({"product": "pro-30", "redeem": true}));
@@ -530,6 +578,7 @@ mod tests {
             "",
             "pro-30",
             false,
+            None,
             &ServerMessages::default(),
         )
         .await
@@ -586,7 +635,7 @@ mod tests {
             ),
         ]);
 
-        let created = create_order(&base, "", "pro-30", true, &ServerMessages::default())
+        let created = create_order(&base, "", "pro-30", true, None, &ServerMessages::default())
             .await
             .unwrap();
         assert_eq!(created.order_id, "OID2");
@@ -690,7 +739,7 @@ mod tests {
             ),
         ]);
 
-        let created = create_checkout(&base, "", "pro-30", true, &ServerMessages::default())
+        let created = create_checkout(&base, "", "pro-30", true, None, &ServerMessages::default())
             .await
             .unwrap();
         assert_eq!(created.checkout_id, "ch_A1");
@@ -747,9 +796,16 @@ mod tests {
             ),
         ]);
 
-        let created = create_checkout(&base, "", "pro-monthly", false, &ServerMessages::default())
-            .await
-            .unwrap();
+        let created = create_checkout(
+            &base,
+            "",
+            "pro-monthly",
+            false,
+            None,
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap();
         let ready = checkout_result(
             &base,
             "",
@@ -779,7 +835,7 @@ mod tests {
             "400 Bad Request",
             r#"{"error":"unknown product"}"#.into(),
         )]);
-        let err = create_order(&base, "", "nope-99", true, &ServerMessages::default())
+        let err = create_order(&base, "", "nope-99", true, None, &ServerMessages::default())
             .await
             .unwrap_err();
         let msg = format!("{err:#}");
@@ -787,6 +843,39 @@ mod tests {
         assert!(msg.contains("HTTP 400"), "got: {msg}");
         assert!(msg.contains("unknown product"), "got: {msg}");
         served.join().unwrap();
+    }
+
+    /// A renewal names its key up front, trimmed; a key that can't take the
+    /// product comes back as the create call's 400, before any order exists.
+    #[tokio::test]
+    async fn create_order_sends_the_renew_key_and_surfaces_its_refusal() {
+        let (base, served) = mock_http(vec![(
+            "400 Bad Request",
+            r#"{"error":"renewal code must be the same plan or higher"}"#.into(),
+        )]);
+        let err = create_order(
+            &base,
+            "",
+            "pro-30",
+            false,
+            Some(" KEY "),
+            &ServerMessages::default(),
+        )
+        .await
+        .unwrap_err();
+        let msg = format!("{err:#}");
+        assert!(msg.contains("HTTP 400"), "got: {msg}");
+        assert!(msg.contains("same plan or higher"), "got: {msg}");
+        let reqs = served.join().unwrap();
+        assert!(reqs[0].contains(r#""renew_key":"KEY""#), "got: {}", reqs[0]);
+    }
+
+    #[test]
+    fn renew_key_goes_out_only_with_a_code_and_never_blank() {
+        assert_eq!(renew_target(false, Some(" KEY ")), Some("KEY"));
+        assert_eq!(renew_target(true, Some("KEY")), None);
+        assert_eq!(renew_target(false, Some("  ")), None);
+        assert_eq!(renew_target(false, None), None);
     }
 
     /// A wrong claim is a 404 — the caller treats it as terminal (never

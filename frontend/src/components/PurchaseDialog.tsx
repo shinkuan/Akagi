@@ -9,10 +9,11 @@ import {
   RefreshCw,
   XCircle,
 } from 'lucide-react'
-import { useKeyStatus } from '@/hooks/useKeyStatus'
+import { useKeyState } from '@/hooks/useKeyStatus'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   Dialog,
   DialogContent,
@@ -21,7 +22,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { MjotMark } from '@/components/MjotBrand'
-import { PRODUCTS, type Product } from '@/lib/products'
+import {
+  PLANS,
+  PRODUCTS,
+  canStackOnto,
+  isDowngrade,
+  isUpgrade,
+  planLabel,
+  type Product,
+} from '@/lib/products'
 import { usePurchaseStore, type PaymentProvider } from '@/stores/purchaseStore'
 
 /**
@@ -39,6 +48,7 @@ export function PurchaseDialog({
   currentKey,
   onClose,
   onNewKey,
+  onUpgraded,
 }: {
   baseUrl: string
   /** Proxy URL for the inference server ('' = direct). */
@@ -46,6 +56,8 @@ export function PurchaseDialog({
   currentKey: string
   onClose: () => void
   onNewKey: (key: string) => void
+  /** A renewal changed `key`'s plan. */
+  onUpgraded: (key: string) => void
 }) {
   const { t } = useTranslation()
   const p = usePurchaseStore()
@@ -67,23 +79,52 @@ export function PurchaseDialog({
 
   // Is the saved key still alive? Besides liveness, the status carries the
   // plan, which decides whether stacking time onto the key is even legal
-  // (renewal codes are same-plan only).
-  const keyStatus = useKeyStatus(baseUrl, proxy, currentKey)
+  // (same plan, or an upgrade to a higher plan).
+  const {
+    status: keyStatus,
+    expired: keyExpired,
+    unverified: keyUnverified,
+    checking: keyChecking,
+  } = useKeyState(baseUrl, proxy, currentKey)
 
-  // A buyer who already holds a live key of the product's plan almost always
-  // wants MORE TIME on it, not a second credential — so renewal defaults ON
-  // for that case (with a visible reminder below the switch). An explicit
-  // toggle by the buyer always wins over the default.
+  // A buyer who already holds a live key the product can stack onto almost
+  // always wants MORE TIME on it (or the upgrade), not a second credential —
+  // so renewal defaults ON for that case (with a visible reminder below the
+  // switch). An explicit toggle by the buyer always wins over the default.
+  // A lower plan would be refused only after payment, so it can't be chosen.
+  const downgrade =
+    keyStatus !== null && selected !== null && isDowngrade(keyStatus.plan, selected.plan)
   const renew =
-    renewChoice ?? (keyStatus !== null && selected !== null && keyStatus.plan === selected.plan)
+    !downgrade &&
+    (renewChoice ??
+      (keyStatus !== null && selected !== null && canStackOnto(keyStatus.plan, selected.plan)))
+  const canUpgrade =
+    keyStatus !== null && selected !== null && isUpgrade(keyStatus.plan, selected.plan)
+  const upgrade = renew && canUpgrade
+
+  // The renew switch sits below the fold, so a buyer holding a live or
+  // expired key (or one the check couldn't reach) who never touched it is
+  // asked once more before paying.
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const askRenew =
+    renewChoice === null &&
+    selected?.kind === 'onetime' &&
+    currentKey.trim() !== '' &&
+    (keyStatus !== null ? canStackOnto(keyStatus.plan, selected.plan) : keyExpired || keyUnverified)
+  // Until the key's check answers, the dialog can't tell whether to ask.
+  const waitForKey = selected?.kind === 'onetime' && currentKey.trim() !== '' && keyChecking
 
   // While mounted, a freshly-minted key flows through the same path as a
   // redeemed one (key field + caller-side persist).
   useEffect(() => {
     p.setClaimSink(onNewKey)
-    return () => p.setClaimSink(null)
+    p.setUpgradeSink(onUpgraded)
+    return () => {
+      p.setClaimSink(null)
+      p.setUpgradeSink(null)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onNewKey])
+  }, [onNewKey, onUpgraded])
 
   // Claim a key that arrived while no dialog was open (it was auto-saved to
   // the config already; this syncs the visible key field too).
@@ -101,14 +142,30 @@ export function PurchaseDialog({
       setErr(t('bots.api.need_url'))
       return
     }
+    if (askRenew) {
+      setConfirmOpen(true)
+      return
+    }
+    startPurchase(renew)
+  }
+
+  const startPurchase = (withRenew: boolean) => {
+    if (!selected) return
     setErr(null)
     usePurchaseStore.getState().start({
       baseUrl,
       proxy,
       product: selected,
       provider,
-      renewKey: renew && selected.kind === 'onetime' ? currentKey : undefined,
+      renewKey: withRenew && selected.kind === 'onetime' ? currentKey : undefined,
+      fromPlan: withRenew ? (keyStatus?.plan ?? null) : null,
     })
+  }
+
+  const confirmRenew = (withRenew: boolean) => {
+    setRenewChoice(withRenew)
+    setConfirmOpen(false)
+    startPurchase(withRenew)
   }
 
   const closeTerminal = () => {
@@ -120,6 +177,8 @@ export function PurchaseDialog({
     switch (failCode) {
       case 'create':
         return t('bots.api.buy_fail_create')
+      case 'renew_refused':
+        return t('bots.api.buy_fail_renew_refused')
       case 'claim':
         return t('bots.api.buy_fail_claim')
       case 'timeout':
@@ -139,7 +198,8 @@ export function PurchaseDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      {/* The body row scrolls so two plans of cards fit a short window. */}
+      <DialogContent className="max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5">
             {/* Decorative — the title text right beside it names MJOT. */}
@@ -149,36 +209,54 @@ export function PurchaseDialog({
         </DialogHeader>
 
         {p.phase === 'idle' && (
-          <div className="grid min-w-0 gap-4 py-2">
+          <div className="-mx-1 grid min-w-0 gap-4 overflow-y-auto px-1 py-2">
             <p className="text-sm text-muted-foreground">{t('bots.api.buy_desc')}</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {PRODUCTS.map((prod) => (
-                <button
-                  key={prod.id}
-                  type="button"
-                  onClick={() => setProductId(prod.id)}
-                  // The dialog surface is `bg-popover`, which in the dark
-                  // themes sits within a hair of `--border` — a border alone
-                  // is invisible there. Give the cards a darker fill
-                  // (`bg-background/50`) so they read as items on every
-                  // theme, and double up the selected border with a ring.
-                  className={`rounded-md border p-3 text-left transition-colors ${
-                    productId === prod.id
-                      ? 'border-primary bg-primary/10 ring-1 ring-primary'
-                      : 'border-border bg-background/50 hover:bg-accent'
-                  }`}
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-medium">{t(prod.nameKey)}</span>
-                    <span className="font-mono text-sm">{prod.price}</span>
-                  </div>
-                  <span className="text-xs text-muted-foreground">
-                    {t(prod.priceSuffixKey)}
-                    {prod.kind === 'subscription' && ` · ${t('bots.api.buy_auto_renews')}`}
-                  </span>
-                </button>
-              ))}
-            </div>
+            {PLANS.map((plan) => (
+              <div key={plan.id} className="grid gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-semibold">{plan.label}</span>
+                  {plan.infoKey && (
+                    <TooltipProvider>
+                      <Tooltip delayDuration={100}>
+                        <TooltipTrigger asChild>
+                          <Info className="h-3.5 w-3.5 cursor-help text-muted-foreground" />
+                        </TooltipTrigger>
+                        <TooltipContent side="right">{t(plan.infoKey)}</TooltipContent>
+                      </Tooltip>
+                    </TooltipProvider>
+                  )}
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {PRODUCTS.filter((prod) => prod.plan === plan.id).map((prod) => (
+                    <button
+                      key={prod.id}
+                      type="button"
+                      onClick={() => setProductId(prod.id)}
+                      // The dialog surface is `bg-popover`, which in the dark
+                      // themes sits within a hair of `--border` — a border
+                      // alone is invisible there. Give the cards a darker fill
+                      // (`bg-background/50`) so they read as items on every
+                      // theme, and double up the selected border with an inset
+                      // ring (the body scrolls, which clips outset rings).
+                      className={`rounded-md border p-3 text-left transition-colors ${
+                        productId === prod.id
+                          ? 'border-primary bg-primary/10 ring-1 ring-primary ring-inset'
+                          : 'border-border bg-background/50 hover:bg-accent'
+                      }`}
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-medium">{t(prod.termKey)}</span>
+                        <span className="font-mono text-sm">{prod.price}</span>
+                      </div>
+                      <span className="text-xs text-muted-foreground">
+                        {t(prod.priceSuffixKey)}
+                        {prod.kind === 'subscription' && ` · ${t('bots.api.buy_auto_renews')}`}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
             <span className="text-xs text-muted-foreground">{t('bots.api.buy_price_note')}</span>
 
             {/* Creem is the one visible payment method; PayPal exists only as
@@ -211,19 +289,42 @@ export function PurchaseDialog({
                   <div className="flex flex-col">
                     <Label>{t('bots.api.buy_renew')}</Label>
                     <span className="text-xs text-muted-foreground">
-                      {t('bots.api.buy_renew_hint')}
+                      {downgrade
+                        ? t('bots.api.buy_renew_downgrade', {
+                            from: planLabel(keyStatus?.plan ?? ''),
+                            to: planLabel(selected.plan),
+                          })
+                        : t('bots.api.buy_renew_hint')}
                     </span>
                   </div>
-                  <Switch checked={renew} onCheckedChange={setRenewChoice} />
+                  <Switch
+                    checked={renew}
+                    onCheckedChange={setRenewChoice}
+                    disabled={downgrade}
+                  />
                 </div>
                 {renew && (
                   <div className="flex items-start gap-2 rounded-md border border-primary/40 bg-primary/5 p-2">
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                     <span className="text-xs">
-                      {t('bots.api.buy_renew_active', {
-                        last4: currentKey.trim().slice(-4),
-                        until: keyStatus?.expires_at ?? '—',
-                      })}
+                      {keyExpired
+                        ? t('bots.api.buy_renew_active_expired', {
+                            last4: currentKey.trim().slice(-4),
+                          })
+                        : upgrade
+                          ? t('bots.api.buy_upgrade_active', {
+                              last4: currentKey.trim().slice(-4),
+                              from: planLabel(keyStatus?.plan ?? ''),
+                              to: planLabel(selected.plan),
+                            })
+                          : keyStatus === null
+                            ? t('bots.api.buy_renew_active_nodate', {
+                                last4: currentKey.trim().slice(-4),
+                              })
+                            : t('bots.api.buy_renew_active', {
+                                last4: currentKey.trim().slice(-4),
+                                until: keyStatus.expires_at || '—',
+                              })}
                     </span>
                   </div>
                 )}
@@ -279,7 +380,7 @@ export function PurchaseDialog({
         )}
 
         {p.phase === 'redeem_failed' && (
-          <div className="grid min-w-0 gap-3 py-2">
+          <div className="grid min-w-0 gap-3 overflow-y-auto py-2">
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
               <span className="text-sm">{t('bots.api.buy_redeem_failed')}</span>
@@ -335,11 +436,12 @@ export function PurchaseDialog({
               <span className="text-sm">
                 {p.key
                   ? t('bots.api.buy_done_key', {
-                      plan: p.plan ?? '—',
+                      plan: planLabel(p.plan ?? ''),
                       last4: p.key.slice(-4),
                     })
                   : t('bots.api.buy_done_extended', {
                       last4: p.extendedLast4 ?? '????',
+                      plan: planLabel(p.plan ?? ''),
                       until: p.until ?? '—',
                     })}
               </span>
@@ -362,7 +464,7 @@ export function PurchaseDialog({
         )}
 
         {p.phase === 'failed' && (
-          <div className="grid min-w-0 gap-2 py-2">
+          <div className="grid min-w-0 gap-2 overflow-y-auto py-2">
             <div className="flex items-start gap-2">
               <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-400" />
               <span className="text-sm">{failMessage(p.failCode)}</span>
@@ -371,6 +473,16 @@ export function PurchaseDialog({
               <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {p.error}
               </span>
+            )}
+            {p.failCode === 'renew_refused' && (
+              <div>
+                <Button size="sm" onClick={() => usePurchaseStore.getState().buyAsNewKey()}>
+                  {t('bots.api.buy_as_new_key', {
+                    // The store's provider: it is what buyAsNewKey reopens.
+                    provider: p.provider === 'paypal' ? 'PayPal' : 'Creem',
+                  })}
+                </Button>
+              </div>
             )}
           </div>
         )}
@@ -381,7 +493,7 @@ export function PurchaseDialog({
               <Button variant="outline" onClick={onClose}>
                 {t('common.close')}
               </Button>
-              <Button onClick={buy} disabled={!selected}>
+              <Button onClick={buy} disabled={!selected || waitForKey}>
                 {t('bots.api.buy_submit', { provider: providerName })}
               </Button>
             </>
@@ -400,6 +512,70 @@ export function PurchaseDialog({
             <Button onClick={closeTerminal}>{t('common.close')}</Button>
           )}
         </DialogFooter>
+
+        {confirmOpen && selected && (
+          <Dialog open onOpenChange={(open) => !open && setConfirmOpen(false)}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{t('bots.api.buy_confirm_title')}</DialogTitle>
+              </DialogHeader>
+              <div className="grid min-w-0 gap-3 py-2">
+                <p className="text-sm text-muted-foreground">
+                  {keyStatus !== null
+                    ? t('bots.api.buy_confirm_live', {
+                        plan: planLabel(keyStatus.plan),
+                        last4: currentKey.trim().slice(-4),
+                        until: keyStatus.expires_at || '—',
+                      })
+                    : t(
+                        keyExpired
+                          ? 'bots.api.buy_confirm_expired'
+                          : 'bots.api.buy_confirm_unverified',
+                        { last4: currentKey.trim().slice(-4) },
+                      )}
+                </p>
+                {[true, false].map((choice) => (
+                  <button
+                    key={String(choice)}
+                    type="button"
+                    onClick={() => confirmRenew(choice)}
+                    // Highlight the switch's default only when the key's plan
+                    // is known; otherwise neither choice is the safe one.
+                    className={`rounded-md border p-3 text-left transition-colors hover:bg-accent ${
+                      keyStatus !== null && choice === renew
+                        ? 'border-primary bg-primary/10'
+                        : 'border-border bg-background/50'
+                    }`}
+                  >
+                    <div className="font-medium">
+                      {choice ? t('bots.api.buy_confirm_renew') : t('bots.api.buy_confirm_new')}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {t(
+                        !choice
+                          ? 'bots.api.buy_confirm_new_desc'
+                          : canUpgrade
+                            ? 'bots.api.buy_confirm_upgrade_desc'
+                            : keyExpired
+                              ? 'bots.api.buy_confirm_expired_desc'
+                              : 'bots.api.buy_confirm_renew_desc',
+                        { last4: currentKey.trim().slice(-4), to: planLabel(selected.plan) },
+                      )}
+                    </div>
+                  </button>
+                ))}
+                <span className="text-xs text-muted-foreground">
+                  {t('bots.api.buy_confirm_hint', { provider: providerName })}
+                </span>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setConfirmOpen(false)}>
+                  {t('common.cancel')}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
       </DialogContent>
     </Dialog>
   )

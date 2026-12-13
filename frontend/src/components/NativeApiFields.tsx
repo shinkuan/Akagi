@@ -37,6 +37,9 @@ import { PurchaseDialog } from '@/components/PurchaseDialog'
 import { useConfigStore } from '@/stores/configStore'
 import { usePurchaseStore, type PurchasePhase } from '@/stores/purchaseStore'
 import { effectiveProxy, isValidProxyUrl } from '@/lib/proxy'
+import { announcePlanDefault, resetStoredModels, withPlanDefaultModels } from '@/lib/nativeApi'
+import { useKeyRevisionStore } from '@/stores/keyRevisionStore'
+import { planLabel } from '@/lib/products'
 import { useKeyStatus } from '@/hooks/useKeyStatus'
 import type { ApiHealth, KeyStatus, ModelInfo, NativeApiConfig, RedeemResponse } from '@/types'
 
@@ -48,10 +51,13 @@ const KEY_PATTERN = /^[A-Za-z0-9]{32}$/
  * (`bot.api`). Fully controlled via `value` / `onChange` so it can bind to the
  * config store (Bots page) or to a wizard draft (Setup) alike. Persistence of
  * the whole config is the caller's job (a Save button, or the wizard's Finish);
- * the only thing this component persists on its own is a freshly-minted key.
+ * the only things this component persists on its own are a freshly-minted key
+ * and the model reset that follows it or an upgrade (stored models only).
  *
- * Enabling the API queries the available models once and auto-fills any empty
- * 4p / 3p model slot with the first model the key may use for that mode.
+ * Enabling the API queries the available models once to check the key. The
+ * model slots are not filled from that list: an empty slot is served with the
+ * key's plan default (Max: Mushin), and a new key or a plan change clears
+ * both slots back to it.
  */
 export function NativeApiFields({
   value,
@@ -96,10 +102,10 @@ export function NativeApiFields({
   /** Key we have already adopted, so re-renders don't re-query the server. */
   const adoptedKeyRef = useRef<string | null>(null)
 
-  // Latest `value` as of the last committed render. Async handlers (the model
-  // auto-fill in `toggleEnabled` / `adoptKey`) resolve against this instead of
-  // the snapshot captured when the request started, so a slow request never
-  // clobbers what the user typed while it was in flight.
+  // Latest `value` as of the last committed render. Async handlers (`adoptKey`,
+  // `resetModels`) resolve against this instead of the snapshot captured when
+  // the request started, so a slow request never clobbers what the user typed
+  // while it was in flight.
   const valueRef = useRef(value)
   useEffect(() => {
     valueRef.current = value
@@ -117,8 +123,8 @@ export function NativeApiFields({
 
   /**
    * A complete key was typed or pasted. Take it from there: ask the server what
-   * models it grants, pick a default for each mode, and switch cloud inference
-   * on.
+   * models it grants, switch cloud inference on, and — for a key other than the
+   * saved one — clear the model slots so its plan's defaults apply.
    *
    * Entering a key is the user saying they want the cloud model — making them
    * then find a toggle (which sits above the field they just filled) and a model
@@ -138,12 +144,25 @@ export function NativeApiFields({
     setEnabling(true)
     setErr(null)
     try {
-      const list = await queryModels(next)
+      // Checks the key and lists what it may use.
+      await queryModels(next)
       const cur = valueRef.current
-      const filled = { ...cur, enabled: true }
-      if (!filled.model_4p) filled.model_4p = list.find((m) => m.game === '4p')?.id ?? ''
-      if (!filled.model_3p) filled.model_3p = list.find((m) => m.game === '3p')?.id ?? ''
-      onChange(filled)
+      // Replaced while the models were in flight — that key adopts itself.
+      if (cur.key !== key) return
+      const enabled = { ...cur, enabled: true }
+      // Retyping the saved key is not a new key. A slot edited during the
+      // fetch is the user's fresh choice and stays.
+      const savedKey = useConfigStore.getState().config?.bot.api.key.trim() ?? ''
+      const reset = key === savedKey ? null : withPlanDefaultModels(enabled)
+      if (reset !== null) {
+        if (cur.model_4p !== next.model_4p) reset.model_4p = cur.model_4p
+        if (cur.model_3p !== next.model_3p) reset.model_3p = cur.model_3p
+      }
+      const changed =
+        reset !== null &&
+        (reset.model_4p !== enabled.model_4p || reset.model_3p !== enabled.model_3p)
+      onChange(changed ? reset : enabled)
+      if (changed) announcePlanDefault()
     } catch (e) {
       // Let the next edit try again — a rejected key is often a half-pasted one.
       adoptedKeyRef.current = null
@@ -154,8 +173,7 @@ export function NativeApiFields({
   }
 
   // Turning the API on: flip immediately for a responsive switch, then query
-  // the models once and fill any empty 4p/3p slot with the first eligible model
-  // for that mode. Never clobbers a model the user already chose.
+  // the models once, which checks the key and shows what it may use.
   const toggleEnabled = async (on: boolean) => {
     const next = { ...value, enabled: on }
     if (!on || !(next.base_url.trim() && next.key.trim())) {
@@ -166,19 +184,7 @@ export function NativeApiFields({
     setEnabling(true)
     setErr(null)
     try {
-      const list = await queryModels(next)
-      const first4p = list.find((m) => m.game === '4p')?.id
-      const first3p = list.find((m) => m.game === '3p')?.id
-      // Merge the auto-filled models into the CURRENT value, not the pre-toggle
-      // snapshot: the user may have typed into any field during the 1–2s fetch.
-      // Fill only still-empty model slots so a model the user just chose wins.
-      const cur = valueRef.current
-      const filled = { ...cur }
-      if (!filled.model_4p && first4p) filled.model_4p = first4p
-      if (!filled.model_3p && first3p) filled.model_3p = first3p
-      if (filled.model_4p !== cur.model_4p || filled.model_3p !== cur.model_3p) {
-        onChange(filled)
-      }
+      await queryModels(next)
     } catch (e) {
       setErr(String(e))
     } finally {
@@ -232,16 +238,62 @@ export function NativeApiFields({
   // Also flips `enabled` on: whoever just paid for (or redeemed) a key wants
   // it used — empty model slots are fine, the server picks its defaults.
   const adoptNewKey = async (key: string) => {
-    const nextApi = { ...value, key, enabled: true }
+    // A new key also leaves the models to its plan's defaults.
+    const enabled = { ...value, key, enabled: true }
+    const nextApi = withPlanDefaultModels(enabled) ?? enabled
     onChange(nextApi)
     if (onKeyMinted) {
       try {
         await onKeyMinted(nextApi)
       } catch (e) {
         toast.error(t('bots.api.save_failed'), { description: String(e) })
+        return
       }
     }
+    if (nextApi !== enabled) announcePlanDefault()
   }
+
+  // `key`'s plan changed in place: clear the models so the server serves the
+  // new plan's defaults. With a persisting caller (Bots page) only the stored
+  // config changes and the page folds it into its draft, so other unsaved
+  // edits stay unsaved.
+  const resetModels = (key: string) => {
+    if (onKeyMinted) return void resetStoredModels(key).catch(() => {})
+    const cur = valueRef.current
+    if (cur.key.trim() !== key.trim()) return
+    const next = withPlanDefaultModels(cur)
+    if (next === null) return
+    onChange(next)
+    announcePlanDefault()
+  }
+
+  // A renewal or upgrade changed the key's plan/expiry in place: refetch the
+  // status and model list if they are on screen.
+  const keyRevision = useKeyRevisionStore((s) => s.revision)
+  useEffect(() => {
+    if (keyRevision === 0) return
+    const v = valueRef.current
+    if (v.base_url.trim() === '' || v.key.trim() === '') return
+    const args = { baseUrl: v.base_url, proxy: effectiveProxy(v), key: v.key }
+    let cancelled = false
+    const live = () => !cancelled && valueRef.current.key === v.key
+    if (status !== null) {
+      invoke<KeyStatus>('native_api_key_status', args).then(
+        (st) => live() && setStatus(st),
+        () => {},
+      )
+    }
+    if (models !== null) {
+      invoke<ModelInfo[]>('native_api_models', args).then(
+        (list) => live() && setModels(list),
+        () => {},
+      )
+    }
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyRevision])
 
   const health = async () => {
     if (value.base_url.trim() === '') {
@@ -428,7 +480,7 @@ export function NativeApiFields({
             <Input
               value={value.model_4p}
               onChange={(e) => set({ model_4p: e.target.value })}
-              placeholder="4p-model"
+              placeholder={t('bots.api.model_plan_default')}
               autoComplete="off"
               spellCheck={false}
               className="font-mono"
@@ -439,7 +491,7 @@ export function NativeApiFields({
             <Input
               value={value.model_3p}
               onChange={(e) => set({ model_3p: e.target.value })}
-              placeholder="3p-model"
+              placeholder={t('bots.api.model_plan_default')}
               autoComplete="off"
               spellCheck={false}
               className="font-mono"
@@ -473,7 +525,7 @@ export function NativeApiFields({
 
         {status && (
           <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-md border border-border p-3 text-sm sm:grid-cols-3">
-            <Kv label={t('bots.api.plan')} value={status.plan || '—'} />
+            <Kv label={t('bots.api.plan')} value={planLabel(status.plan)} />
             <Kv label={t('bots.api.expires')} value={status.expires_at || '—'} />
             <Kv label={t('bots.api.usage')} value={`${status.usage_today} / ${status.rpd}`} />
             <Kv label={t('bots.api.rpm')} value={String(status.rpm)} />
@@ -531,6 +583,7 @@ export function NativeApiFields({
           currentKey={value.key}
           onClose={() => setRedeemOpen(false)}
           onNewKey={(key) => void adoptNewKey(key)}
+          onUpgraded={() => resetModels(valueRef.current.key)}
         />
       )}
 
@@ -541,6 +594,7 @@ export function NativeApiFields({
           currentKey={value.key}
           onClose={() => setBuyOpen(false)}
           onNewKey={(key) => void adoptNewKey(key)}
+          onUpgraded={(key) => resetModels(key)}
         />
       )}
     </div>
@@ -591,12 +645,15 @@ function RedeemDialog({
   currentKey,
   onClose,
   onNewKey,
+  onUpgraded,
 }: {
   baseUrl: string
   proxy: string
   currentKey: string
   onClose: () => void
   onNewKey: (key: string) => void
+  /** The renewal changed the key's plan. */
+  onUpgraded: () => void
 }) {
   const { t } = useTranslation()
   const [code, setCode] = useState('')
@@ -610,7 +667,8 @@ function RedeemDialog({
   // Same default as the purchase dialog: whoever redeems a code while already
   // holding a LIVE key almost always wants more time on it, not a second
   // credential — so renewal defaults ON when the key checks out (with the
-  // reminder banner below). A code's plan isn't knowable up front, but a
+  // reminder banner below). A code's plan isn't knowable up front: a
+  // higher-plan code upgrades the key (the banner says so), and any other
   // cross-plan renew is rejected with a 400 *without consuming the code*, so
   // the default is safe even then; an explicit toggle always wins.
   const keyStatus = useKeyStatus(baseUrl, proxy, currentKey)
@@ -638,11 +696,19 @@ function RedeemDialog({
       })
       if (resp.key) {
         onNewKey(resp.key)
-        setDone(t('bots.api.redeem_new_key', { last4: resp.key_last4, plan: resp.plan }))
+        setDone(t('bots.api.redeem_new_key', { last4: resp.key_last4, plan: planLabel(resp.plan) }))
         toast.success(t('bots.api.redeem_ok'))
       } else {
-        setDone(t('bots.api.redeemed_extended', { last4: resp.key_last4, expires: resp.expires_at }))
+        setDone(
+          t('bots.api.redeemed_extended', {
+            last4: resp.key_last4,
+            plan: planLabel(resp.plan),
+            expires: resp.expires_at,
+          }),
+        )
         toast.success(t('bots.api.redeem_ok'))
+        useKeyRevisionStore.getState().bump()
+        if (keyStatus !== null && resp.plan && resp.plan !== keyStatus.plan) onUpgraded()
       }
     } catch (e) {
       setErr(String(e))
