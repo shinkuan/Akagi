@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { invoke } from '@/lib/tauri'
+import { useKeyRevisionStore } from '@/stores/keyRevisionStore'
 import type { KeyStatus } from '@/types'
 
 /**
@@ -14,11 +15,13 @@ import type { KeyStatus } from '@/types'
  * Purely advisory — errors are swallowed, never surfaced. The answer is
  * tagged with the key it was fetched for and filtered on read, so a stale
  * response for a previously-typed key reads as `null` instead of needing a
- * state reset in the effect (which would cascade renders).
+ * state reset in the effect (which would cascade renders). A renewal or
+ * upgrade of the same key refetches via the key revision.
  */
 export function useKeyStatus(baseUrl: string, proxy: string, key: string): KeyStatus | null {
   const [statusFor, setStatusFor] = useState<{ key: string; st: KeyStatus } | null>(null)
   const trimmed = key.trim()
+  const revision = useKeyRevisionStore((s) => s.revision)
   useEffect(() => {
     if (trimmed === '' || baseUrl.trim() === '') return
     let cancelled = false
@@ -32,6 +35,6 @@ export function useKeyStatus(baseUrl: string, proxy: string, key: string): KeySt
     return () => {
       cancelled = true
     }
-  }, [baseUrl, proxy, trimmed])
+  }, [baseUrl, proxy, trimmed, revision])
   return statusFor !== null && statusFor.key === trimmed ? statusFor.st : null
 }

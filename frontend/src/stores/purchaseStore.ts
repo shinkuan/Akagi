@@ -2,9 +2,15 @@ import { create } from 'zustand'
 import i18n from 'i18next'
 import { invoke } from '@/lib/tauri'
 import { openExternal } from '@/lib/external'
-import { persistApiConfig } from '@/lib/nativeApi'
+import {
+  announcePlanDefault,
+  persistApiConfig,
+  resetStoredModels,
+  withPlanDefaultModels,
+} from '@/lib/nativeApi'
 import { toast } from '@/components/ui/sonner'
 import { useConfigStore } from '@/stores/configStore'
+import { useKeyRevisionStore } from '@/stores/keyRevisionStore'
 import type { Product } from '@/lib/products'
 import type {
   CreatedCheckout,
@@ -81,6 +87,8 @@ type StartOpts = {
   provider: PaymentProvider
   /** One-time purchases: stack the bought time onto this existing key. */
   renewKey?: string
+  /** `renewKey`'s plan before the purchase; null when unknown (expired or unverified). */
+  fromPlan?: string | null
 }
 
 type PurchaseStore = {
@@ -109,6 +117,7 @@ type PurchaseStore = {
   /** True once a mounted dialog has routed the key into its editor. */
   deliveredToUi: boolean
   renewKey: string | null
+  fromPlan: string | null
 
   start: (opts: StartOpts) => void
   /** From `redeem_failed`: retry `/v3/redeem`, optionally dropping the
@@ -120,6 +129,8 @@ type PurchaseStore = {
   dismiss: () => void
   /** The mounted dialog's onNewKey sink; null when no dialog is open. */
   setClaimSink: (cb: ((key: string) => void) | null) => void
+  /** The mounted dialog's onUpgraded sink; null when no dialog is open. */
+  setUpgradeSink: (cb: ((key: string) => void) | null) => void
   markDeliveredToUi: () => void
 }
 
@@ -129,6 +140,7 @@ let startedAt = 0
 /** Guards stale async work after dismiss()/start() resets the machine. */
 let generation = 0
 let claimSink: ((key: string) => void) | null = null
+let upgradeSink: ((key: string) => void) | null = null
 
 function clearTimer() {
   if (pollTimer !== null) {
@@ -157,6 +169,7 @@ const initial = {
   persistedFallback: false,
   deliveredToUi: false,
   renewKey: null,
+  fromPlan: null,
 }
 
 export const usePurchaseStore = create<PurchaseStore>((set, get) => {
@@ -180,8 +193,14 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
       if (cfg) {
         // `enabled: true` matches the dialog path (adoptNewKey): a bought key
         // should start serving inference without a manual toggle.
-        void persistApiConfig({ ...cfg.bot.api, key, enabled: true }).then(
-          () => set({ persistedFallback: true }),
+        // A new key also leaves the models to its plan's defaults.
+        const enabled = { ...cfg.bot.api, key, enabled: true }
+        const next = withPlanDefaultModels(enabled) ?? enabled
+        void persistApiConfig(next).then(
+          () => {
+            set({ persistedFallback: true })
+            if (next !== enabled) announcePlanDefault()
+          },
           () => {
             /* key stays visible in the store; email is the backstop */
           },
@@ -210,13 +229,21 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
       } else {
         // Time stacked onto the existing key — nothing new to save.
         clearTimer()
+        const plan = resp.plan || s.plan
         set({
           phase: 'done',
           extendedLast4: resp.key_last4 || null,
-          plan: resp.plan || s.plan,
+          plan,
           until: resp.expires_at || null,
         })
         toast.success(i18n.t('bots.api.buy_ok'))
+        useKeyRevisionStore.getState().bump()
+        // A known plan change leaves the models to the new plan's defaults;
+        // with the previous plan unknown (expired key), they stay.
+        if (s.renewKey && s.fromPlan !== null && s.fromPlan !== plan) {
+          if (upgradeSink) upgradeSink(s.renewKey)
+          else void resetStoredModels(s.renewKey).catch(() => {})
+        }
       }
     } catch (e) {
       if (gen !== generation) return
@@ -387,6 +414,7 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
         baseUrl: opts.baseUrl,
         proxy: opts.proxy,
         renewKey,
+        fromPlan: renewKey !== null ? (opts.fromPlan ?? null) : null,
       })
       void (async () => {
         try {
@@ -458,6 +486,10 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
 
     setClaimSink: (cb) => {
       claimSink = cb
+    },
+
+    setUpgradeSink: (cb) => {
+      upgradeSink = cb
     },
 
     markDeliveredToUi: () => set({ deliveredToUi: true }),

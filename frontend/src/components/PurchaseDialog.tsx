@@ -48,6 +48,7 @@ export function PurchaseDialog({
   currentKey,
   onClose,
   onNewKey,
+  onUpgraded,
 }: {
   baseUrl: string
   /** Proxy URL for the inference server ('' = direct). */
@@ -55,6 +56,8 @@ export function PurchaseDialog({
   currentKey: string
   onClose: () => void
   onNewKey: (key: string) => void
+  /** A renewal changed `key`'s plan. */
+  onUpgraded: (key: string) => void
 }) {
   const { t } = useTranslation()
   const p = usePurchaseStore()
@@ -97,9 +100,13 @@ export function PurchaseDialog({
   // redeemed one (key field + caller-side persist).
   useEffect(() => {
     p.setClaimSink(onNewKey)
-    return () => p.setClaimSink(null)
+    p.setUpgradeSink(onUpgraded)
+    return () => {
+      p.setClaimSink(null)
+      p.setUpgradeSink(null)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onNewKey])
+  }, [onNewKey, onUpgraded])
 
   // Claim a key that arrived while no dialog was open (it was auto-saved to
   // the config already; this syncs the visible key field too).
@@ -124,6 +131,7 @@ export function PurchaseDialog({
       product: selected,
       provider,
       renewKey: renew && selected.kind === 'onetime' ? currentKey : undefined,
+      fromPlan: renew ? (keyStatus?.plan ?? null) : null,
     })
   }
 

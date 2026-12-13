@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { NativeApiFields } from './NativeApiFields'
-import type { NativeApiConfig } from '@/types'
+import { useConfigStore } from '@/stores/configStore'
+import type { AppConfig, NativeApiConfig } from '@/types'
 
 // Regression cover for #221: pasting an API key stored the key and nothing
 // else, so the bot kept answering from the local model with a config that
@@ -28,7 +29,7 @@ vi.mock('@/lib/tauri', () => ({
 // test here; the dialog only ever renders after a button press we never make.
 vi.mock('@/components/PurchaseDialog', () => ({ PurchaseDialog: () => null }))
 vi.mock('@/components/ui/sonner', () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }))
 
 /** A key of the shape the server issues: 32 letters and digits. */
@@ -94,7 +95,7 @@ describe('NativeApiFields — entering a key', () => {
     expect(invoke).not.toHaveBeenCalled()
   })
 
-  it('keeps cloud inference on and fills empty model slots on a complete key', async () => {
+  it('keeps cloud inference on and leaves the models to the plan default', async () => {
     invoke.mockResolvedValueOnce([
       { id: 'mortal-4p', game: '4p', desc: '' },
       { id: 'mortal-3p', game: '3p', desc: '' },
@@ -103,10 +104,11 @@ describe('NativeApiFields — entering a key', () => {
 
     fireEvent.change(keyInput(), { target: { value: FULL_KEY } })
 
-    await waitFor(() => expect(latest().model_4p).toBe('mortal-4p'))
+    // The model list is fetched to check the key and shown, not copied in.
+    await waitFor(() => screen.getByText('mortal-4p'))
     expect(latest().enabled).toBe(true)
     expect(latest().key).toBe(FULL_KEY)
-    expect(latest().model_3p).toBe('mortal-3p')
+    expect([latest().model_4p, latest().model_3p]).toEqual(['', ''])
     expect(invoke).toHaveBeenCalledWith('native_api_models', {
       baseUrl: 'https://mjapi.example.test',
       proxy: '',
@@ -114,17 +116,31 @@ describe('NativeApiFields — entering a key', () => {
     })
   })
 
-  it('never clobbers a model the user already chose', async () => {
-    invoke.mockResolvedValueOnce([
-      { id: 'mortal-4p', game: '4p', desc: '' },
-      { id: 'mortal-3p', game: '3p', desc: '' },
-    ])
+  it('clears chosen models on a new key so its plan default applies', async () => {
+    invoke.mockResolvedValueOnce([{ id: 'mortal-4p', game: '4p', desc: '' }])
+    const { keyInput, latest } = renderFields(base({ model_4p: 'my-pick', model_3p: 'other' }))
+
+    fireEvent.change(keyInput(), { target: { value: FULL_KEY } })
+
+    await waitFor(() => expect(latest().model_4p).toBe(''))
+    expect(latest().model_3p).toBe('')
+  })
+
+  it('keeps the models when the saved key is typed again', async () => {
+    useConfigStore.setState({
+      config: {
+        general: { developer_mode: false },
+        bot: { api: base({ key: FULL_KEY }) },
+      } as unknown as AppConfig,
+    })
+    invoke.mockResolvedValueOnce([{ id: 'mortal-4p', game: '4p', desc: '' }])
     const { keyInput, latest } = renderFields(base({ model_4p: 'my-pick' }))
 
     fireEvent.change(keyInput(), { target: { value: FULL_KEY } })
 
-    await waitFor(() => expect(latest().model_3p).toBe('mortal-3p'))
+    await waitFor(() => screen.getByText('mortal-4p'))
     expect(latest().model_4p).toBe('my-pick')
+    useConfigStore.setState({ config: null })
   })
 
   it('stores a partial key without calling the server', () => {
@@ -136,19 +152,19 @@ describe('NativeApiFields — entering a key', () => {
     expect(invoke).not.toHaveBeenCalled()
   })
 
-  it('fills nothing and surfaces the reason when the server rejects the key', async () => {
+  it('changes nothing and surfaces the reason when the server rejects the key', async () => {
     invoke.mockRejectedValueOnce('401 Unauthorized: unknown key')
-    const { keyInput, latest } = renderFields(base())
+    const { keyInput, latest } = renderFields(base({ model_4p: 'my-pick' }))
 
     fireEvent.change(keyInput(), { target: { value: FULL_KEY } })
 
     await waitFor(() => screen.getByText(/401 Unauthorized: unknown key/))
-    // The key is stored (often a half-paste the user will fix), but no model
-    // slot was filled from a rejected key. The Save-side check
+    // The key is stored (often a half-paste the user will fix), and a
+    // rejected key resets nothing. The Save-side check
     // (`checkApiBeforeSave`) is what blocks persisting a broken enabled
     // config.
     expect(latest().key).toBe(FULL_KEY)
-    expect(latest().model_4p).toBe('')
+    expect(latest().model_4p).toBe('my-pick')
   })
 
   it('retries a rejected key on the next edit, but adopts a good one only once', async () => {
@@ -163,7 +179,8 @@ describe('NativeApiFields — entering a key', () => {
     await waitFor(() => screen.getByText(/401 Unauthorized/))
     fireEvent.change(keyInput(), { target: { value: FULL_KEY.slice(0, -1) } })
     fireEvent.change(keyInput(), { target: { value: FULL_KEY } })
-    await waitFor(() => expect(latest().model_4p).toBe('mortal-4p'))
+    await waitFor(() => screen.getByText('mortal-4p'))
+    expect(latest().enabled).toBe(true)
     expect(invoke).toHaveBeenCalledTimes(2)
 
     // Once adopted, editing away and back does not re-query the same key.
