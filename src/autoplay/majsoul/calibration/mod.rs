@@ -24,6 +24,9 @@ pub struct MouseFeed {
     pub reports: broadcast::Sender<LogReportSample>,
     /// Status for the UI (`mouse-calibration` event).
     pub status: broadcast::Sender<CalibrationStatus>,
+    /// The page autoplay acts on stayed hidden during a kyoku
+    /// (`majsoul-page-hidden` event; see `super::visibility`).
+    pub page_hidden: broadcast::Sender<()>,
     session: Mutex<Session>,
 }
 
@@ -33,6 +36,7 @@ impl Default for MouseFeed {
             input: broadcast::channel(256).0,
             reports: broadcast::channel(64).0,
             status: broadcast::channel(16).0,
+            page_hidden: broadcast::channel(4).0,
             session: Mutex::new(Session::default()),
         }
     }

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import i18n from 'i18next'
 import { HAS_TAURI, invoke, listen } from '@/lib/tauri'
 import type {
   AnalysisResult,
@@ -26,6 +27,7 @@ import { useConfigStore } from '@/stores/configStore'
 import { useHistoryStore } from '@/stores/historyStore'
 import { useMouseCalibrationStore } from '@/stores/mouseCalibrationStore'
 import { toast, type ToastSeverity } from '@/components/ui/sonner'
+import { osNotify } from '@/lib/osNotify'
 
 // Backend `Notification.level` ∈ {info,success,warn,error}; toast helper
 // uses `warning`. Map across.
@@ -124,6 +126,14 @@ export function useTauriBridge() {
 
     listen<MouseCalibrationStatus>('mouse-calibration', (m) => {
       useMouseCalibrationStore.getState().setStatus(m)
+    }).then((u) => unlistens.push(u))
+
+    listen<null>('majsoul-page-hidden', () => {
+      void osNotify(
+        'majsoul-page-hidden',
+        i18n.t('settings.autoplay.page_hidden_title'),
+        i18n.t('settings.autoplay.page_hidden_body'),
+      )
     }).then((u) => unlistens.push(u))
 
     listen<BotResponse>('bot-response', (r) => {

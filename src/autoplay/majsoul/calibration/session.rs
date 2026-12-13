@@ -274,7 +274,7 @@ impl Session {
     }
 
     pub fn on_input(&mut self, batch: &InputBatch) {
-        let recording = self.file.active && self.current_game.is_some();
+        let recording = self.file.active && self.current_game.is_some() && !batch.is_empty();
         let Some(k) = self.kyoku.as_mut() else {
             return;
         };
@@ -284,7 +284,9 @@ impl Session {
         k.page_frames += frames.clone().count() as u32;
         k.page_moving += moves.clone().count() as u32;
         if recording {
-            k.raw.rect = batch.rect;
+            if batch.rect.0 > 0.0 && batch.rect.1 > 0.0 {
+                k.raw.rect = batch.rect;
+            }
             k.raw.frames.extend(frames);
             k.raw.moves.extend(moves.map(|m| [m.t_ms, m.x, m.y]));
             k.raw
@@ -456,6 +458,7 @@ mod tests {
             }],
             frames: ft,
             rect: (1280.0, 720.0),
+            hidden: None,
         }
     }
 
@@ -549,6 +552,30 @@ mod tests {
         assert_eq!((raw.d, raw.m, raw.t_ms, raw.g_ms), (50, 1, 150, 300));
         assert!((raw.duration_s - 60.0).abs() < 1e-9);
         assert_eq!(s.reported_click_mode(), Some(ClickMode::Double));
+    }
+
+    /// A hidden tab's heartbeat carries no input, and a page without a
+    /// canvas reports 0×0.
+    #[test]
+    fn an_empty_batch_leaves_the_raw_kyoku_alone() {
+        let tmp = TempDir::new().unwrap();
+        let mut s = session(&tmp);
+        s.start(now());
+        s.on_start_game(Some(1), Some(2));
+        s.on_start_kyoku("E", 1, 0, 0.0);
+        s.on_input(&batch(0.0, 100, 40));
+        s.on_input(&InputBatch {
+            hidden: Some(true),
+            ..InputBatch::default()
+        });
+        s.on_input(&InputBatch {
+            rect: (0.0, 0.0),
+            ..batch(2_000.0, 10, 0)
+        });
+        s.on_report(&report(1, 0, 60_000, 50));
+        let raw = &read_raw(&s.raw_files()[0])[0];
+        assert_eq!(raw.rect, (1280.0, 720.0));
+        assert_eq!(raw.frames.len(), 110);
     }
 
     #[test]

@@ -67,6 +67,16 @@ pub struct InputBatch {
     pub buttons: Vec<Button>,
     /// Canvas size, CSS px.
     pub rect: (f64, f64),
+    /// `document.hidden` when the batch was sent; `None` from an older
+    /// script, or (see the chromium backend) a tab autoplay is not bound to.
+    pub hidden: Option<bool>,
+}
+
+impl InputBatch {
+    /// No input: a hidden page's heartbeat.
+    pub fn is_empty(&self) -> bool {
+        self.frames.is_empty() && self.moves.is_empty() && self.buttons.is_empty()
+    }
 }
 
 #[derive(Deserialize)]
@@ -78,6 +88,8 @@ struct Wire {
     bt: Vec<[f64; 5]>,
     rw: f64,
     rh: f64,
+    #[serde(default)]
+    hid: Option<bool>,
 }
 
 /// Decode one binding payload. Anything malformed is `None`.
@@ -121,6 +133,7 @@ pub fn parse_batch(payload: &str) -> Option<InputBatch> {
         moves,
         buttons,
         rect,
+        hidden: w.hid,
     })
 }
 
@@ -146,6 +159,15 @@ mod tests {
         assert!((b.moves[0].t_ms - 1017.2).abs() < 1e-9);
         assert!(b.buttons[0].down && !b.buttons[1].down);
         assert_eq!(b.rect, (1280.0, 720.0));
+        assert_eq!(b.hidden, None);
+    }
+
+    #[test]
+    fn visibility_rides_along() {
+        let b = parse_batch(r#"{"v":1,"t0":0,"ft":[],"mv":[],"bt":[],"rw":0,"rh":0,"hid":true}"#)
+            .unwrap();
+        assert_eq!(b.hidden, Some(true));
+        assert!(b.is_empty());
     }
 
     #[test]

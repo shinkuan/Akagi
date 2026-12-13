@@ -686,10 +686,24 @@ async fn attach_page(
                 Some(ev) = on_binding.next() => {
                     if ev.name == crate::autoplay::majsoul::calibration::recorder::BINDING {
                         if let Some(feed) = &mouse_feed {
-                            if let Some(batch) =
+                            if let Some(mut batch) =
                                 crate::autoplay::majsoul::calibration::recorder::parse_batch(&ev.payload)
                             {
-                                let _ = feed.majsoul_mouse.input.send(batch);
+                                // Every tab reports; only the one autoplay acts on is meant.
+                                if batch.hidden.is_some() {
+                                    let bound = feed
+                                        .page
+                                        .read()
+                                        .await
+                                        .as_ref()
+                                        .map(|p| p.target_id().inner().clone());
+                                    if bound.as_deref() != Some(target_id.as_str()) {
+                                        batch.hidden = None;
+                                    }
+                                }
+                                if batch.hidden.is_some() || !batch.is_empty() {
+                                    let _ = feed.majsoul_mouse.input.send(batch);
+                                }
                             }
                         }
                     }
