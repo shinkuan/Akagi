@@ -33,6 +33,7 @@ that has no committed entry here.
      date: '2026-08-20',        // planned publish date, ISO
      version: '3.6.0',          // exact version you are about to tag
      image: someScreenshot,     // optional: import from @/assets
+     imageSize: 'small',        // optional: centred logo size, not full width
      link: 'https://…',         // optional: external action button
      features: [
        { icon: Rocket, key: 'tenhou_autoplay' },

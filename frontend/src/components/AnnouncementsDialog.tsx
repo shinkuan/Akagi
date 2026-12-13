@@ -166,7 +166,10 @@ function AnnouncementRow({
             <img
               src={entry.image}
               alt={t(`announcements.entries.${entry.id}.image_alt`)}
-              className="w-full rounded-md border border-foreground/10"
+              className={cn(
+                'rounded-md border border-foreground/10',
+                entry.imageSize === 'small' ? 'h-24 w-auto justify-self-center' : 'w-full',
+              )}
             />
           )}
           <ul className="grid gap-3 sm:grid-cols-2">

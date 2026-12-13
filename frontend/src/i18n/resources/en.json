@@ -997,6 +997,16 @@
       "settings_button": "Announcements"
     },
     "entries": {
+      "v3_10_0": {
+        "title": "MJOT Max plan, keeping the Mahjong Soul page visible",
+        "image_alt": "The MJOT cloud AI logo",
+        "max_plan_title": "MJOT Max plan",
+        "max_plan_desc": "The purchase page now offers Max, which unlocks the latest Mushin models: trained purely through self-play, a clear step above every other model, and with a style that rarely matches other AIs. A Pro key can be upgraded directly; its remaining days are converted at the two plans' price ratio.",
+        "majsoul_visible_title": "Keep the Mahjong Soul page visible",
+        "majsoul_visible_desc": "While autoplay runs in Mahjong Soul, keep the game page visible: don't minimize it, switch tabs, or move to another virtual desktop. If the page is hidden during a hand, Akagi notifies you.",
+        "server_notices_title": "Server notices",
+        "server_notices_desc": "Notices from the MJOT server, such as today's usage nearing its limit, now show up in Akagi."
+      },
       "v3_9_1": {
         "title": "HoloMahjong autoplay, Mahjong Soul mouse calibration",
         "holomahjong_autoplay_title": "HoloMahjong autoplay",

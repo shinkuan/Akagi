@@ -997,6 +997,16 @@
       "settings_button": "お知らせ"
     },
     "entries": {
+      "v3_10_0": {
+        "title": "MJOT Max プラン、雀魂ページの表示維持",
+        "image_alt": "MJOT クラウド AI のロゴ",
+        "max_plan_title": "MJOT Max プラン",
+        "max_plan_desc": "購入ページに Max プランを追加しました。最新の Mushin シリーズモデルを利用できます。自己対局のみで学習したモデルで、他のどのモデルよりも一段強く、打ち方が他の AI と異なり一致率が低いのが特徴です。Pro キーからそのままアップグレードでき、残り日数は両プランの価格比で換算されます。",
+        "majsoul_visible_title": "雀魂のページを表示したままに",
+        "majsoul_visible_desc": "雀魂で自動打牌を使うときは、ゲームのページを表示したままにしてください。最小化、タブの切り替え、別の仮想デスクトップへの移動は避けてください。対局中にページが隠れると Akagi が通知します。",
+        "server_notices_title": "サーバーからのお知らせ",
+        "server_notices_desc": "本日の利用量が上限に近づいたときなど、MJOT サーバーからのお知らせを Akagi 内に表示します。"
+      },
       "v3_9_1": {
         "title": "ホロじゃんの自動打牌、雀魂のマウスキャリブレーション",
         "holomahjong_autoplay_title": "ホロじゃんの自動打牌",

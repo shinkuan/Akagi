@@ -997,6 +997,16 @@
       "settings_button": "公告"
     },
     "entries": {
+      "v3_10_0": {
+        "title": "MJOT Max 套餐,雀魂页面可见性提醒",
+        "image_alt": "MJOT 云端 AI 标识",
+        "max_plan_title": "MJOT Max 套餐",
+        "max_plan_desc": "购买页新增 Max 套餐,可使用最新的 Mushin 系列模型:纯自我对弈训练而成,比其他所有模型都强上一截,打法与其他 AI 不同、一致率低。手上有 Pro 密钥也能直接升级,剩余天数按两个套餐的价格比例换算。",
+        "majsoul_visible_title": "雀魂页面保持可见",
+        "majsoul_visible_desc": "雀魂自动打牌时请让游戏页面保持可见,不要最小化、切换标签页或切到其他虚拟桌面。对局中页面被隐藏时,Akagi 会发出通知。",
+        "server_notices_title": "服务器通知",
+        "server_notices_desc": "MJOT 服务器的通知(例如今日用量接近上限)会直接显示在 Akagi 里。"
+      },
       "v3_9_1": {
         "title": "ホロじゃん自动打牌,雀魂鼠标校准",
         "holomahjong_autoplay_title": "ホロじゃん自动打牌",
