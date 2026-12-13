@@ -9,7 +9,7 @@ import {
   RefreshCw,
   XCircle,
 } from 'lucide-react'
-import { useKeyStatus } from '@/hooks/useKeyStatus'
+import { useKeyState } from '@/hooks/useKeyStatus'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -80,7 +80,12 @@ export function PurchaseDialog({
   // Is the saved key still alive? Besides liveness, the status carries the
   // plan, which decides whether stacking time onto the key is even legal
   // (same plan, or an upgrade to a higher plan).
-  const keyStatus = useKeyStatus(baseUrl, proxy, currentKey)
+  const {
+    status: keyStatus,
+    expired: keyExpired,
+    unverified: keyUnverified,
+    checking: keyChecking,
+  } = useKeyState(baseUrl, proxy, currentKey)
 
   // A buyer who already holds a live key the product can stack onto almost
   // always wants MORE TIME on it (or the upgrade), not a second credential —
@@ -93,8 +98,21 @@ export function PurchaseDialog({
     !downgrade &&
     (renewChoice ??
       (keyStatus !== null && selected !== null && canStackOnto(keyStatus.plan, selected.plan)))
-  const upgrade =
-    renew && keyStatus !== null && selected !== null && isUpgrade(keyStatus.plan, selected.plan)
+  const canUpgrade =
+    keyStatus !== null && selected !== null && isUpgrade(keyStatus.plan, selected.plan)
+  const upgrade = renew && canUpgrade
+
+  // The renew switch sits below the fold, so a buyer holding a live or
+  // expired key (or one the check couldn't reach) who never touched it is
+  // asked once more before paying.
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const askRenew =
+    renewChoice === null &&
+    selected?.kind === 'onetime' &&
+    currentKey.trim() !== '' &&
+    (keyStatus !== null ? canStackOnto(keyStatus.plan, selected.plan) : keyExpired || keyUnverified)
+  // Until the key's check answers, the dialog can't tell whether to ask.
+  const waitForKey = selected?.kind === 'onetime' && currentKey.trim() !== '' && keyChecking
 
   // While mounted, a freshly-minted key flows through the same path as a
   // redeemed one (key field + caller-side persist).
@@ -124,15 +142,30 @@ export function PurchaseDialog({
       setErr(t('bots.api.need_url'))
       return
     }
+    if (askRenew) {
+      setConfirmOpen(true)
+      return
+    }
+    startPurchase(renew)
+  }
+
+  const startPurchase = (withRenew: boolean) => {
+    if (!selected) return
     setErr(null)
     usePurchaseStore.getState().start({
       baseUrl,
       proxy,
       product: selected,
       provider,
-      renewKey: renew && selected.kind === 'onetime' ? currentKey : undefined,
-      fromPlan: renew ? (keyStatus?.plan ?? null) : null,
+      renewKey: withRenew && selected.kind === 'onetime' ? currentKey : undefined,
+      fromPlan: withRenew ? (keyStatus?.plan ?? null) : null,
     })
+  }
+
+  const confirmRenew = (withRenew: boolean) => {
+    setRenewChoice(withRenew)
+    setConfirmOpen(false)
+    startPurchase(withRenew)
   }
 
   const closeTerminal = () => {
@@ -272,16 +305,24 @@ export function PurchaseDialog({
                   <div className="flex items-start gap-2 rounded-md border border-primary/40 bg-primary/5 p-2">
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                     <span className="text-xs">
-                      {upgrade
-                        ? t('bots.api.buy_upgrade_active', {
+                      {keyExpired
+                        ? t('bots.api.buy_renew_active_expired', {
                             last4: currentKey.trim().slice(-4),
-                            from: planLabel(keyStatus?.plan ?? ''),
-                            to: planLabel(selected.plan),
                           })
-                        : t('bots.api.buy_renew_active', {
-                            last4: currentKey.trim().slice(-4),
-                            until: keyStatus?.expires_at ?? '—',
-                          })}
+                        : upgrade
+                          ? t('bots.api.buy_upgrade_active', {
+                              last4: currentKey.trim().slice(-4),
+                              from: planLabel(keyStatus?.plan ?? ''),
+                              to: planLabel(selected.plan),
+                            })
+                          : keyStatus === null
+                            ? t('bots.api.buy_renew_active_nodate', {
+                                last4: currentKey.trim().slice(-4),
+                              })
+                            : t('bots.api.buy_renew_active', {
+                                last4: currentKey.trim().slice(-4),
+                                until: keyStatus.expires_at || '—',
+                              })}
                     </span>
                   </div>
                 )}
@@ -440,7 +481,7 @@ export function PurchaseDialog({
               <Button variant="outline" onClick={onClose}>
                 {t('common.close')}
               </Button>
-              <Button onClick={buy} disabled={!selected}>
+              <Button onClick={buy} disabled={!selected || waitForKey}>
                 {t('bots.api.buy_submit', { provider: providerName })}
               </Button>
             </>
@@ -459,6 +500,70 @@ export function PurchaseDialog({
             <Button onClick={closeTerminal}>{t('common.close')}</Button>
           )}
         </DialogFooter>
+
+        {confirmOpen && selected && (
+          <Dialog open onOpenChange={(open) => !open && setConfirmOpen(false)}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{t('bots.api.buy_confirm_title')}</DialogTitle>
+              </DialogHeader>
+              <div className="grid min-w-0 gap-3 py-2">
+                <p className="text-sm text-muted-foreground">
+                  {keyStatus !== null
+                    ? t('bots.api.buy_confirm_live', {
+                        plan: planLabel(keyStatus.plan),
+                        last4: currentKey.trim().slice(-4),
+                        until: keyStatus.expires_at || '—',
+                      })
+                    : t(
+                        keyExpired
+                          ? 'bots.api.buy_confirm_expired'
+                          : 'bots.api.buy_confirm_unverified',
+                        { last4: currentKey.trim().slice(-4) },
+                      )}
+                </p>
+                {[true, false].map((choice) => (
+                  <button
+                    key={String(choice)}
+                    type="button"
+                    onClick={() => confirmRenew(choice)}
+                    // Highlight the switch's default only when the key's plan
+                    // is known; otherwise neither choice is the safe one.
+                    className={`rounded-md border p-3 text-left transition-colors hover:bg-accent ${
+                      keyStatus !== null && choice === renew
+                        ? 'border-primary bg-primary/10'
+                        : 'border-border bg-background/50'
+                    }`}
+                  >
+                    <div className="font-medium">
+                      {choice ? t('bots.api.buy_confirm_renew') : t('bots.api.buy_confirm_new')}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {t(
+                        !choice
+                          ? 'bots.api.buy_confirm_new_desc'
+                          : canUpgrade
+                            ? 'bots.api.buy_confirm_upgrade_desc'
+                            : keyExpired
+                              ? 'bots.api.buy_confirm_expired_desc'
+                              : 'bots.api.buy_confirm_renew_desc',
+                        { last4: currentKey.trim().slice(-4), to: planLabel(selected.plan) },
+                      )}
+                    </div>
+                  </button>
+                ))}
+                <span className="text-xs text-muted-foreground">
+                  {t('bots.api.buy_confirm_hint', { provider: providerName })}
+                </span>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setConfirmOpen(false)}>
+                  {t('common.cancel')}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
       </DialogContent>
     </Dialog>
   )
