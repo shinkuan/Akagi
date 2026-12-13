@@ -784,6 +784,8 @@
       "buy_done_billing": "下次扣款:{{until}}",
       "buy_delivered": "这笔购买此前已完成，兑换码/密钥已发送到你的邮箱 — 请查收。",
       "buy_fail_create": "无法开始购买。",
+      "buy_fail_renew_refused": "这把密钥无法加上这次购买，所以没有创建付款。原因如下。",
+      "buy_as_new_key": "改买一把新的密钥 — 打开 {{provider}}",
       "buy_fail_claim": "服务器拒绝了本次购买流程。若你已完成付款，兑换码/密钥会发送到邮箱。",
       "buy_fail_timeout": "付款未在时限内完成。若你已付款，兑换码/密钥会发送到邮箱。",
       "buy_fail_refunded": "该订单已退款。",

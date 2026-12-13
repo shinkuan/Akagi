@@ -108,7 +108,8 @@ type PurchaseStore = {
   /** New expiry (one-time) or next billing date (subscription). */
   until: string | null
   /** Machine-readable failure: a server status (`refunded`, `cancelled`, …)
-   *  or `create` / `claim` / `timeout` / `redeem` for client-side stops. */
+   *  or `create` / `renew_refused` / `claim` / `timeout` / `redeem` for
+   *  client-side stops. */
   failCode: string | null
   /** Raw error detail to show under the failure message. */
   error: string | null
@@ -127,11 +128,21 @@ type PurchaseStore = {
   /** Stop polling and clear the purchase. Only offered by the UI while
    *  approving (nothing paid yet) or from a terminal phase. */
   dismiss: () => void
+  /** From `renew_refused`: start the same purchase again as a new key. */
+  buyAsNewKey: () => void
   /** The mounted dialog's onNewKey sink; null when no dialog is open. */
   setClaimSink: (cb: ((key: string) => void) | null) => void
   /** The mounted dialog's onUpgraded sink; null when no dialog is open. */
   setUpgradeSink: (cb: ((key: string) => void) | null) => void
   markDeliveredToUi: () => void
+}
+
+/**
+ * Whether a failed create call is the server refusing the `renew_key` (the
+ * redeem's 400) rather than the product or the request.
+ */
+export function isRenewRefusal(msg: string): boolean {
+  return msg.includes('HTTP 400') && !/unknown product|bad request/i.test(msg)
 }
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null
@@ -428,6 +439,7 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
               // ignore the flag (they always deliver the key), so `false`
               // there is correct and simply omitted from the wire.
               redeem: opts.product.kind === 'onetime' && renewKey === null,
+              renewKey: renewKey ?? undefined,
             })
             if (gen !== generation) return
             activeIds = { checkoutId: o.checkout_id, claim: o.claim_secret }
@@ -442,6 +454,9 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
               // /v3/redeem at an existing key. Server-side redeem is what puts
               // the KEY in the buyer's backup email instead of a spent code.
               redeem: renewKey === null,
+              // The server refuses a key that can't take the product here,
+              // before any payment, with the redeem's own 400.
+              renewKey: renewKey ?? undefined,
             })
             if (gen !== generation) return
             activeIds = { orderId: o.order_id, claim: o.claim_secret }
@@ -461,7 +476,8 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
           schedulePoll(gen)
         } catch (e) {
           if (gen !== generation) return
-          fail('create', String(e))
+          const msg = String(e)
+          fail(renewKey !== null && isRenewRefusal(msg) ? 'renew_refused' : 'create', msg)
         }
       })()
     },
@@ -475,6 +491,12 @@ export const usePurchaseStore = create<PurchaseStore>((set, get) => {
     reopenApproveUrl: () => {
       const url = get().approveUrl
       if (url) openExternal(url)
+    },
+
+    buyAsNewKey: () => {
+      const s = get()
+      if (s.phase !== 'failed' || s.failCode !== 'renew_refused' || !s.product) return
+      get().start({ baseUrl: s.baseUrl, proxy: s.proxy, product: s.product, provider: s.provider })
     },
 
     dismiss: () => {

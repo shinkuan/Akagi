@@ -177,6 +177,8 @@ export function PurchaseDialog({
     switch (failCode) {
       case 'create':
         return t('bots.api.buy_fail_create')
+      case 'renew_refused':
+        return t('bots.api.buy_fail_renew_refused')
       case 'claim':
         return t('bots.api.buy_fail_claim')
       case 'timeout':
@@ -471,6 +473,16 @@ export function PurchaseDialog({
               <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {p.error}
               </span>
+            )}
+            {p.failCode === 'renew_refused' && (
+              <div>
+                <Button size="sm" onClick={() => usePurchaseStore.getState().buyAsNewKey()}>
+                  {t('bots.api.buy_as_new_key', {
+                    // The store's provider: it is what buyAsNewKey reopens.
+                    provider: p.provider === 'paypal' ? 'PayPal' : 'Creem',
+                  })}
+                </Button>
+              </div>
             )}
           </div>
         )}

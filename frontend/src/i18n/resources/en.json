@@ -784,6 +784,8 @@
       "buy_done_billing": "Next billing: {{until}}",
       "buy_delivered": "The purchase completed a while ago, so the code/key was emailed to you — check your inbox.",
       "buy_fail_create": "Couldn't start the purchase.",
+      "buy_fail_renew_refused": "This key can't take this purchase, so no payment was started. The server's reason is below.",
+      "buy_as_new_key": "Buy it as a separate new key — opens {{provider}}",
       "buy_fail_claim": "The server rejected this purchase session. If you completed the payment, the code/key arrives by email.",
       "buy_fail_timeout": "The payment wasn't completed in time. If you did pay, the code/key arrives by email.",
       "buy_fail_refunded": "This order was refunded.",

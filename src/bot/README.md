@@ -96,10 +96,12 @@ bridge to them.
   server redeems the prepaid code into a key itself, so the poll — and the
   buyer's backup email — carry the key rather than a one-time code the app has
   already spent. Pass `false` only to renew an existing key, the one case that
-  needs the raw code, since `renew_key` exists only on `/v3/redeem`; the
-  caller branches on whichever of `OrderResult`'s `key` / `code` is set, not
-  on the flag it sent, so an older server that ignores `redeem` still degrades
-  to the classic flow. (On the Creem create, `redeem: false` is omitted from
+  needs the raw code for `/v3/redeem`'s `renew_key`; pass that key as the
+  create call's `renew_key` too (sent only with `redeem: false`), so the
+  server refuses a key that can't take the product with the redeem's `400`
+  before any payment exists. The caller branches on whichever of
+  `OrderResult`'s `key` / `code` is set, not on the flag it sent, so an older
+  server that ignores `redeem` still degrades to the classic flow. (On the Creem create, `redeem: false` is omitted from
   the wire entirely — the endpoint is shared with subscriptions, where an
   unexpected field risks a `400`.) Prices are server-owned — only the product
   id crosses the wire, and no client secret is embedded in the binary.
