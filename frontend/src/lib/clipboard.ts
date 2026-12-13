@@ -21,10 +21,15 @@ export async function copyText(text: string): Promise<boolean> {
     // Off-screen, not display:none — a hidden textarea can't be selected.
     ta.style.position = 'fixed'
     ta.style.left = '-9999px'
-    document.body.appendChild(ta)
+    // Inside an open modal, outside nodes can't hold focus (the dialog's
+    // focus trap pulls it back before the copy), so append within it.
+    const prev = document.activeElement
+    const host = prev?.closest('[role="dialog"]') ?? document.body
+    host.appendChild(ta)
     ta.select()
     const ok = document.execCommand('copy')
     ta.remove()
+    if (prev instanceof HTMLElement) prev.focus()
     return ok
   } catch {
     return false

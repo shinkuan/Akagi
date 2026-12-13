@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
   ExternalLink,
   Info,
   Mail,
@@ -31,6 +32,7 @@ import {
   planLabel,
   type Product,
 } from '@/lib/products'
+import { copyText } from '@/lib/clipboard'
 import { usePurchaseStore, type PaymentProvider } from '@/stores/purchaseStore'
 
 /**
@@ -111,8 +113,14 @@ export function PurchaseDialog({
     selected?.kind === 'onetime' &&
     currentKey.trim() !== '' &&
     (keyStatus !== null ? canStackOnto(keyStatus.plan, selected.plan) : keyExpired || keyUnverified)
+  // A live key on a higher plan than the product (one-time or subscription):
+  // the purchase can't join that key and its new key replaces it in the key
+  // field, so the buyer confirms first.
+  const [downgradeOpen, setDowngradeOpen] = useState(false)
+  /** Outcome of the warning's "copy current key" button; null = not pressed. */
+  const [keyCopied, setKeyCopied] = useState<boolean | null>(null)
   // Until the key's check answers, the dialog can't tell whether to ask.
-  const waitForKey = selected?.kind === 'onetime' && currentKey.trim() !== '' && keyChecking
+  const waitForKey = selected !== null && currentKey.trim() !== '' && keyChecking
 
   // While mounted, a freshly-minted key flows through the same path as a
   // redeemed one (key field + caller-side persist).
@@ -140,6 +148,11 @@ export function PurchaseDialog({
     if (!selected) return
     if (baseUrl.trim() === '') {
       setErr(t('bots.api.need_url'))
+      return
+    }
+    if (downgrade) {
+      setKeyCopied(null)
+      setDowngradeOpen(true)
       return
     }
     if (askRenew) {
@@ -512,6 +525,61 @@ export function PurchaseDialog({
             <Button onClick={closeTerminal}>{t('common.close')}</Button>
           )}
         </DialogFooter>
+
+        {downgradeOpen && selected && keyStatus !== null && (
+          <Dialog open onOpenChange={(open) => !open && setDowngradeOpen(false)}>
+            {/* Wider than the default: the confirm label carries the provider. */}
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2">
+                  <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" />
+                  {t('bots.api.buy_downgrade_title')}
+                </DialogTitle>
+              </DialogHeader>
+              <div className="grid min-w-0 gap-3 py-2">
+                <p className="text-sm">
+                  {t('bots.api.buy_downgrade_body', {
+                    last4: currentKey.trim().slice(-4),
+                    from: planLabel(keyStatus.plan),
+                    to: planLabel(selected.plan),
+                    until: keyStatus.expires_at || '—',
+                  })}
+                </p>
+                {/* The new key replaces this one in the app, which keeps no
+                    other copy of it. */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="justify-self-start gap-1.5"
+                  onClick={async () => setKeyCopied(await copyText(currentKey.trim()))}
+                >
+                  <Copy className="h-4 w-4" />
+                  {keyCopied === true
+                    ? t('bots.api.buy_downgrade_copied')
+                    : keyCopied === false
+                      ? t('bots.api.buy_downgrade_copy_failed')
+                      : t('bots.api.buy_downgrade_copy')}
+                </Button>
+              </div>
+              <DialogFooter className="sm:flex-wrap">
+                <Button variant="outline" onClick={() => setDowngradeOpen(false)}>
+                  {t('common.cancel')}
+                </Button>
+                <Button
+                  onClick={() => {
+                    setDowngradeOpen(false)
+                    startPurchase(false)
+                  }}
+                >
+                  {t('bots.api.buy_downgrade_confirm', {
+                    to: planLabel(selected.plan),
+                    provider: providerName,
+                  })}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
 
         {confirmOpen && selected && (
           <Dialog open onOpenChange={(open) => !open && setConfirmOpen(false)}>
