@@ -18,6 +18,11 @@ describe('roomLabelKey', () => {
     expect(
       roomLabelKey({ platform: 'majsoul', mode_id: 26 }),
     ).toEqual({ key: 'history.room.majsoul_throne' })
+    for (const mode_id of [501, 502, 503, 504]) {
+      expect(roomLabelKey({ platform: 'majsoul', mode_id })).toEqual({
+        key: 'history.room.majsoul_heavens_beyond',
+      })
+    }
   })
 
   it('falls back to the raw number for unknown Majsoul mode ids', () => {
@@ -157,9 +162,15 @@ describe('locale coverage', () => {
   // added to a map without its strings would otherwise ship a raw i18n key
   // to the UI with no test failure.
   const emittableKeys = [
-    ...['bronze', 'silver', 'gold', 'jade', 'throne', 'melee'].map(
-      (t) => `majsoul_${t}`,
-    ),
+    ...[
+      'bronze',
+      'silver',
+      'gold',
+      'jade',
+      'throne',
+      'melee',
+      'heavens_beyond',
+    ].map((t) => `majsoul_${t}`),
     'majsoul_friendly',
     'majsoul_contest',
     ...['ippan', 'joukyuu', 'tokujou', 'houou'].map((t) => `tenhou_${t}`),

@@ -654,7 +654,7 @@ export type MatchInfo =
       platform: 'majsoul'
       /** Raw `game_uuid` — the replay identifier. */
       game_uuid?: string | null
-      /** Ranked matchmode id (1..=28 = Bronze..Throne / Melee, 4p+3p). */
+      /** Ranked matchmode id (1..=28 = Bronze..Throne / Melee, 501..=504 = Heavens Beyond). */
       mode_id?: number | null
       /** Friendly/AI room number. */
       room_id?: number | null

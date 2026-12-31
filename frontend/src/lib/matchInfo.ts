@@ -8,8 +8,8 @@ import type { MatchInfo } from '@/types'
 /**
  * Majsoul ranked matchmode id → room tier key. From the game's own
  * matchmode table: Bronze–Jade own three 4p ids each (best-of-one / East /
- * South) plus two 3p ids (East / South); Melee and Throne have no
- * best-of-one.
+ * South) plus two 3p ids (East / South); Melee, Throne and Heavens Beyond
+ * have no best-of-one.
  */
 const MAJSOUL_ROOM_TIERS: Record<number, string> = {
   1: 'bronze',
@@ -40,6 +40,10 @@ const MAJSOUL_ROOM_TIERS: Record<number, string> = {
   26: 'throne',
   27: 'melee',
   28: 'melee',
+  501: 'heavens_beyond',
+  502: 'heavens_beyond',
+  503: 'heavens_beyond',
+  504: 'heavens_beyond',
 }
 
 /**
