@@ -60,7 +60,8 @@ pub enum KyokuMode {
 #[serde(tag = "platform", rename_all = "snake_case")]
 pub enum MatchInfo {
     /// Mahjong Soul. `mode_id` is `game_config.meta.mode_id` — the ranked
-    /// matchmaking mode (1..=28 covers Bronze..Throne and Melee, 4p and 3p);
+    /// matchmaking mode (1..=28 covers Bronze..Throne and Melee, 501..=504
+    /// Heavens Beyond, 4p and 3p);
     /// 0 for non-matchmade tables. `room_id` is the friendly-room number and
     /// `contest_uid` the tournament id, when applicable.
     Majsoul {
