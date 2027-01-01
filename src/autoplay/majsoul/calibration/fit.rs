@@ -77,7 +77,8 @@ pub fn fit(
     let split = raw.iter().map(phase_split).fold([0usize; 4], |a, s| {
         [a[0] + s[0], a[1] + s[1], a[2] + s[2], a[3] + s[3]]
     });
-    let share = |moving: usize, frames: usize| (frames > 0).then(|| moving as f64 / frames as f64);
+    let share =
+        |moving: usize, frames: usize| (frames > 0).then_some(moving as f64 / frames as f64);
     match share(split[1], split[0]) {
         Some(s) => p.own_active = s.clamp(0.02, 0.98),
         None => kept.push("own_active"),
