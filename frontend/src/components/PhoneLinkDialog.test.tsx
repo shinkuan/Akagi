@@ -84,6 +84,7 @@ describe('PhoneLinkDialog', () => {
         { ip: '172.17.0.1', interface: 'docker0' },
       ],
       running: true,
+      start_error: null,
       last_seen_secs: null,
       dns_problem: null,
     }
@@ -243,6 +244,19 @@ describe('PhoneLinkDialog', () => {
     backend.running = true
     await pass(2000)
     expect(status()).toBe('settings.phone.status_waiting')
+  })
+
+  it('says at once why the link did not start', async () => {
+    backend.running = false
+    backend.start_error = 'the port is taken'
+    await open()
+    const status = () => screen.getByRole('status').textContent
+    expect(status()).toBe('settings.phone.status_stoppedthe port is taken')
+    // The same reason keeps the code from being made, and is shown once.
+    backend.error = backend.start_error
+    await pass(2000)
+    expect(status()).toBe('settings.phone.status_stopped')
+    screen.getByText('the port is taken')
   })
 
   it('shows why there is no code, and recovers', async () => {

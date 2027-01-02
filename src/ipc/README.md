@@ -72,7 +72,7 @@ without waiting for the next event.
 | `delete_bot`     | `name`                | `()`                     | Refuses if the bot is the active 4p/3p; refuses paths that escape `bot.dir` |
 | `start_proxy`    | —                     | `()` / `Err("…running")` | Spawns supervisor; idempotent guard |
 | `stop_proxy`     | —                     | `()`                     | Sends shutdown to current proxy task |
-| `phone_link_info` | `ip?`                | `PhoneLinkInfo`          | Whether the phone link runs, when the phone was last heard from, and the configuration for its QR code, or the `error` that prevents it. `ip` is the address of this PC to put there; without it, that of the network card with a gateway, before those of VPNs and virtual adapters. The configuration holds the phone's private key: never log it. Polled by the dialog |
+| `phone_link_info` | `ip?`                | `PhoneLinkInfo`          | Whether the phone link runs or why it did not start, when the phone was last heard from, and the configuration for its QR code, or the `error` that prevents it. `ip` is the address of this PC to put there; without it, that of the network card with a gateway, before those of VPNs and virtual adapters. The configuration holds the phone's private key: never log it. Polled by the dialog |
 | `phone_link_reset_keys` | —              | `()`                     | New keys, so the old QR code stops working. Restarts the capture if it runs with the phone link turned on |
 | `get_status`     | —                     | `Snapshot`               | One-shot dump (config, bot_status, proxy_status, log_dir) |
 | `get_log_dir`    | —                     | `PathBuf`                | Current log session directory|

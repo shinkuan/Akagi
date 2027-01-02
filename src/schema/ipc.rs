@@ -256,6 +256,8 @@ pub struct PhoneLinkInfo {
     /// Addresses to choose from, the likeliest first.
     pub addresses: Vec<LanAddress>,
     pub running: bool,
+    /// Why the link did not start.
+    pub start_error: Option<String>,
     /// Seconds since the phone was last heard from. An idle phone reports every
     /// 25 seconds, unless it sleeps.
     pub last_seen_secs: Option<u64>,

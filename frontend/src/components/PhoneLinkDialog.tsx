@@ -255,7 +255,7 @@ function LinkStatus({ info, starting }: { info: PhoneLinkInfo; starting: boolean
     ? isConnected(info)
       ? 'connected'
       : 'waiting'
-    : starting
+    : starting && !info.start_error
       ? 'starting'
       : 'stopped'
   const dot = {
@@ -270,6 +270,9 @@ function LinkStatus({ info, starting }: { info: PhoneLinkInfo; starting: boolean
         <span className={cn('size-2 shrink-0 rounded-full', dot)} />
         {t(`settings.phone.status_${state}`, { button: t('settings.restart_capture') })}
       </div>
+      {info.start_error && info.start_error !== info.error && (
+        <p className="text-red-400">{info.start_error}</p>
+      )}
       {info.dns_problem && (
         <p className="text-amber-600 dark:text-amber-400">{t(`settings.phone.dns_${info.dns_problem}`)}</p>
       )}

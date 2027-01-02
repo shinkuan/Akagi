@@ -1,7 +1,7 @@
 //! `CaptureBackend` impl that delegates to the hudsucker MITM proxy, and runs
 //! the phone link next to it when the config asks for one.
 
-use super::phone::{self, SharedPhoneLink};
+use super::phone::{self, LinkState, SharedPhoneLink};
 use super::{CaptureBackend, CaptureCtx, CaptureDescriptor, CaptureKind, ShutdownToken};
 use crate::config::{HttpCaptureConfig, ProxyConfig};
 use crate::schema::Notification;
@@ -51,16 +51,15 @@ impl CaptureBackend for HudsuckerBackend {
 
         // The game works on this PC without it, so a failure is only reported.
         let link = match phone::start(&self.proxy_cfg, ctx.platform).await {
-            Ok(link) => link,
+            Ok(link) => link.map_or(LinkState::Off, LinkState::Running),
             Err(e) => {
                 error!("phone link did not start: {e:#}");
                 let _ = ctx.notify_bus.send(
                     Notification::error("Phone link did not start")
                         .body(format!("{e:#}"))
-                        .sticky()
                         .id("phone-link-error"),
                 );
-                None
+                LinkState::Failed(format!("{e:#}"))
             }
         };
         *self.phone_link.lock().expect("phone link lock poisoned") = link;
@@ -88,9 +87,8 @@ impl CaptureBackend for HudsuckerBackend {
         };
 
         // First the link, as the proxy does not close the tunnels it has open.
-        let link = self.phone_link.lock();
-        let link = link.expect("phone link lock poisoned").take();
-        if let Some(link) = link {
+        let link = std::mem::take(&mut *self.phone_link.lock().expect("phone link lock poisoned"));
+        if let LinkState::Running(link) = link {
             link.stop().await;
         }
         drop(stop_proxy);

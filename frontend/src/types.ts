@@ -269,6 +269,8 @@ export type PhoneLinkInfo = {
   /** Likeliest first. */
   addresses: { ip: string; interface: string }[]
   running: boolean
+  /** Why the link did not start. */
+  start_error: string | null
   last_seen_secs: number | null
   dns_problem: 'no_servers' | 'fake_addresses' | null
 }

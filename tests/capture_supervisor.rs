@@ -3,6 +3,7 @@
 
 mod common;
 
+use akagi::capture::phone::LinkState;
 use akagi::config::AppConfig;
 use akagi::ipc::capture_supervisor::{
     reset_phone_keys, restart_capture, spawn_capture_supervisor, stop_capture,
@@ -42,7 +43,7 @@ fn state(dir: &Path, config: AppConfig) -> AppState {
 }
 
 fn link_runs(state: &AppState) -> bool {
-    state.phone_link.lock().unwrap().is_some()
+    matches!(*state.phone_link.lock().unwrap(), LinkState::Running(_))
 }
 
 /// Waits until the backend that was started last has the proxy port.

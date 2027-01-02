@@ -14,8 +14,18 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-/// The running link, which the capture backend puts here and the UI asks about.
-pub type SharedPhoneLink = Arc<Mutex<Option<PhoneLink>>>;
+/// What became of the link of the running capture backend.
+#[derive(Default)]
+pub enum LinkState {
+    #[default]
+    Off,
+    Running(PhoneLink),
+    /// It did not start, for this reason.
+    Failed(String),
+}
+
+/// Written by the capture backend and read for the UI.
+pub type SharedPhoneLink = Arc<Mutex<LinkState>>;
 
 /// Starts the link if the config asks for it.
 pub async fn start(config: &ProxyConfig, platform: Platform) -> Result<Option<PhoneLink>> {
@@ -89,14 +99,19 @@ pub fn info(config: &ProxyConfig, link: &SharedPhoneLink, ip: Option<Ipv4Addr>) 
         Ok(phone_config) => (Some(phone_config), None),
         Err(e) => (None, Some(format!("{e:#}"))),
     };
-    let link = link.lock().expect("phone link lock poisoned");
-    let link = link.as_ref().filter(|link| link.is_running());
+    let state = link.lock().expect("phone link lock poisoned");
+    let (link, start_error) = match &*state {
+        LinkState::Running(link) => (Some(link).filter(|link| link.is_running()), None),
+        LinkState::Failed(reason) => (None, Some(reason.clone())),
+        LinkState::Off => (None, None),
+    };
     PhoneLinkInfo {
         phone_config,
         error,
         certificate_url: format!("http://{GATEWAY_IP}/"),
         addresses,
         running: link.is_some(),
+        start_error,
         last_seen_secs: link.and_then(|link| Some(link.last_seen()?.as_secs())),
         dns_problem: link.and_then(PhoneLink::dns_problem),
     }

@@ -1102,7 +1102,9 @@ async fn capture_backend_runs_the_link_next_to_the_proxy() {
     // Without its port the link stays off, and the proxy runs all the same.
     let (backend, stop) = start();
     tokio::time::timeout(limit, proxy_listens()).await.unwrap();
-    assert!(!info(&config, &link, Some(Ipv4Addr::LOCALHOST)).running);
+    let failed = info(&config, &link, Some(Ipv4Addr::LOCALHOST));
+    let port = config.phone.port.to_string();
+    assert!(!failed.running && failed.start_error.unwrap().contains(&port));
     let notice = notices.try_recv().unwrap();
     assert_eq!(notice.id.as_deref(), Some("phone-link-error"));
     stop.send(()).unwrap();
@@ -1116,7 +1118,7 @@ async fn capture_backend_runs_the_link_next_to_the_proxy() {
     let (backend, stop) = start();
     tokio::time::timeout(limit, proxy_listens()).await.unwrap();
     let before = info(&config, &link, Some(Ipv4Addr::LOCALHOST));
-    assert!(before.running && before.last_seen_secs.is_none());
+    assert!(before.running && before.start_error.is_none() && before.last_seen_secs.is_none());
     let mut phone = Phone::from_config(&before.phone_config.unwrap()).await;
     let (_, certificate) = phone.get("/").await;
     let answer = beacon_over_tls(&mut phone, "game.maj-soul.com", certificate).await;
