@@ -87,9 +87,15 @@ pub async fn reset_phone_keys(state: AppState) -> Result<()> {
 }
 
 async fn start(state: &AppState, task: &mut Option<JoinHandle<()>>) {
+    let (shutdown_token, stop) = ShutdownToken::new();
+    // Before the wait, so a stop during it is not lost.
+    state.capture_control.lock().await.stop = Some(stop);
     // The old backend has its ports, or the browser profile, until it is gone.
-    if let Some(old) = task {
+    if let Some(old) = task.take() {
         let _ = old.await;
+    }
+    if shutdown_token.is_requested() {
+        return;
     }
 
     let (mode, proxy_cfg, chromium_cfg, http_cfg, platform) = {
@@ -102,8 +108,6 @@ async fn start(state: &AppState, task: &mut Option<JoinHandle<()>>) {
             cfg.platform.kind,
         )
     };
-
-    let (shutdown_token, stop) = ShutdownToken::new();
 
     // Build backend per mode.
     let backend: Box<dyn CaptureBackend> = match mode {
@@ -153,15 +157,13 @@ async fn start(state: &AppState, task: &mut Option<JoinHandle<()>>) {
     let control = state.capture_control.clone();
     let notify_bus = state.notify_bus.clone();
 
-    state.capture_control.lock().await.stop = Some(stop);
-
     info!(
         "capture supervisor: starting {} backend ({})",
         descriptor.kind.as_str(),
         label
     );
     *task = Some(tokio::spawn(async move {
-        let result = backend.run(ctx, shutdown_token).await;
+        let result = backend.run(ctx, shutdown_token.clone()).await;
         let next = match &result {
             Ok(()) => {
                 info!("capture supervisor: stopped cleanly");
@@ -190,7 +192,8 @@ async fn start(state: &AppState, task: &mut Option<JoinHandle<()>>) {
         };
         {
             let mut ctl = control.lock().await;
-            ctl.stop = None;
+            // A restart puts the next backend's there before this one is gone.
+            ctl.stop.take_if(|stop| shutdown_token.is_from(stop));
             ctl.status = next.clone();
         }
         let _ = status_bus.send(next);

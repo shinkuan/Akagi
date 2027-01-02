@@ -67,6 +67,15 @@ impl ShutdownToken {
         (Self(stopped), stop)
     }
 
+    pub fn is_requested(&self) -> bool {
+        self.0.has_changed().unwrap_or(true)
+    }
+
+    /// Whether `stop` is the sender for this token.
+    pub fn is_from(&self, stop: &watch::Sender<()>) -> bool {
+        stop.subscribe().same_channel(&self.0)
+    }
+
     /// Resolves once shutdown has been requested, also if that was before
     /// this call.
     pub async fn wait(&self) {
@@ -118,7 +127,9 @@ mod tests {
         let (shutdown, stop) = ShutdownToken::new();
         let limit = Duration::from_millis(50);
         assert!(timeout(limit, shutdown.wait()).await.is_err());
+        assert!(!shutdown.is_requested() && shutdown.is_from(&stop));
         stop.send(()).unwrap();
+        assert!(shutdown.is_requested());
         timeout(limit, shutdown.wait()).await.unwrap();
     }
 }

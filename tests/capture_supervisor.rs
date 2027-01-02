@@ -54,11 +54,12 @@ async fn ping(port: u16) {
 
 /// Waits for the backend to end, then checks that both its ports are free.
 async fn ended(state: &AppState, proxy: u16, phone: u16) {
-    let task = state.capture_task.lock().await.take().unwrap();
-    timeout(Duration::from_secs(5), task)
-        .await
-        .unwrap()
-        .unwrap();
+    if let Some(task) = state.capture_task.lock().await.take() {
+        timeout(Duration::from_secs(5), task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
     TcpListener::bind(("127.0.0.1", proxy)).await.unwrap();
     UdpSocket::bind(("0.0.0.0", phone)).await.unwrap();
     assert!(!link_runs(state));
@@ -99,6 +100,18 @@ async fn one_backend_runs_at_a_time() {
     restart_capture(state.clone()).await.unwrap();
     ping(proxy).await;
     assert!(link_runs(&state));
+
+    // The old backend waits for a request without an answer. Stopping meanwhile
+    // also stops the one that comes next.
+    let mut client = TcpStream::connect(("127.0.0.1", proxy)).await.unwrap();
+    client.write_all(request.as_bytes()).await.unwrap();
+    let _request = silent.accept().await.unwrap();
+    let restart = tokio::spawn(restart_capture(state.clone()));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(stop_capture(&state).await);
+    restart.await.unwrap().unwrap();
+    ended(&state, proxy, phone).await;
+    spawn_capture_supervisor(state.clone()).await.unwrap();
 
     // Restarts at the same time, as from two changes to the settings.
     let restarts = [(); 3].map(|()| tokio::spawn(restart_capture(state.clone())));

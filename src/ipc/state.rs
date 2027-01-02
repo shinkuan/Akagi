@@ -38,9 +38,10 @@ use tokio::task::JoinHandle;
 
 /// Per-running-capture-backend control handle.
 ///
-/// `stop` is `Some` while the backend runs; sending `()` triggers
-/// graceful shutdown and the task exits. After exit the
-/// supervisor sets `stop = None` and updates `status`.
+/// `stop` is `Some` while the backend runs, or waits for the one before
+/// it to exit; sending `()` triggers graceful shutdown and the task
+/// exits. After exit the supervisor sets `stop = None` and updates
+/// `status`.
 ///
 /// `force_close` is shared with the hudsucker handler when MITM is the
 /// active backend; calling `notify_waiters()` kicks every in-flight
