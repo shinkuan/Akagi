@@ -122,6 +122,8 @@ export function useTauriBridge() {
 
     listen<CaptureStatus>('capture-status', (s) => {
       useCaptureStore.getState().set(s)
+      // The link starts with the capture, and reports again if it fails again.
+      if (s.state === 'running') toast.dismiss('phone-link-error')
     }).then((u) => unlistens.push(u))
 
     listen<MouseCalibrationStatus>('mouse-calibration', (m) => {

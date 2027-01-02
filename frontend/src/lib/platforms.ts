@@ -32,6 +32,10 @@ export type PlatformInfo = {
    * warned of the risk whenever such autoplay is switched on.
    */
   autoplayInjects: boolean
+  /** Whether the phone link covers it. See `src/phone/README.md`. */
+  supportsPhone: boolean
+  /** Whether it plays over TLS, so that a phone has to trust our certificate. */
+  phoneNeedsCertificate: boolean
 }
 
 export const PLATFORMS: PlatformInfo[] = [
@@ -42,6 +46,8 @@ export const PLATFORMS: PlatformInfo[] = [
     defaultStartUrl: 'https://game.maj-soul.com/1/',
     supportsChromium: true,
     autoplayInjects: false,
+    supportsPhone: true,
+    phoneNeedsCertificate: true,
   },
   {
     kind: 'Tenhou',
@@ -50,6 +56,8 @@ export const PLATFORMS: PlatformInfo[] = [
     defaultStartUrl: 'https://tenhou.net/4/',
     supportsChromium: true,
     autoplayInjects: false,
+    supportsPhone: true,
+    phoneNeedsCertificate: true,
   },
   {
     kind: 'RiichiCity',
@@ -59,6 +67,8 @@ export const PLATFORMS: PlatformInfo[] = [
     defaultStartUrl: '',
     supportsChromium: false,
     autoplayInjects: true,
+    supportsPhone: true,
+    phoneNeedsCertificate: true,
   },
   {
     kind: 'HoloMahjong',
@@ -68,6 +78,8 @@ export const PLATFORMS: PlatformInfo[] = [
     defaultStartUrl: '',
     supportsChromium: false,
     autoplayInjects: true,
+    supportsPhone: true,
+    phoneNeedsCertificate: false,
   },
 ]
 

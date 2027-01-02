@@ -26,6 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { PhoneLinkDialog } from '@/components/PhoneLinkDialog'
 import { HAS_TAURI, invoke } from '@/lib/tauri'
 import { openExternal } from '@/lib/external'
 import { useSidebar } from '@/hooks/useSidebar'
@@ -74,6 +75,7 @@ import type {
   GithubMirrorMode,
   NetworkConfig,
   OverlayConfig,
+  PhoneConfig,
   PlatformKind,
 } from '@/types'
 
@@ -227,7 +229,7 @@ export function Settings() {
 
       <PlatformCard draft={draft} setDraft={setDraft} onInjectedAutoplay={setInjectWarn} />
 
-      <CaptureCard draft={draft} setDraft={setDraft} />
+      <CaptureCard draft={draft} setDraft={setDraft} dirty={dirty} />
 
       <Card>
         <CardHeader>
@@ -1314,12 +1316,14 @@ function defaultDelayModel(): DelayModelConfig {
 export function CaptureCard({
   draft,
   setDraft,
+  dirty,
 }: {
   draft: AppConfig
   setDraft: (c: AppConfig) => void
+  dirty: boolean
 }) {
   const { t } = useTranslation()
-  const supportsChromium = platformInfo(draft.platform.kind).supportsChromium
+  const { supportsChromium, supportsPhone } = platformInfo(draft.platform.kind)
   // Native-only platforms (no web client) are MITM-only; present MITM as the
   // effective mode even if a stale config selected Chromium.
   const mode: CaptureMode = supportsChromium ? (draft.capture?.mode ?? 'mitm') : 'mitm'
@@ -1393,6 +1397,12 @@ export function CaptureCard({
           <p className="text-xs text-amber-500">{t('settings.capture_mitm_only')}</p>
         )}
 
+        {mode === 'chromium' && supportsPhone && (
+          <p className="text-xs text-muted-foreground">
+            {t('settings.phone.needs_mitm', { mode: t('settings.capture_mitm_option') })}
+          </p>
+        )}
+
         {mode === 'mitm' && (
           <>
             <Toggle
@@ -1421,6 +1431,7 @@ export function CaptureCard({
             <span className="text-xs text-muted-foreground">
               {t('settings.block_telemetry_hint')}
             </span>
+            {supportsPhone && <PhoneLinkFields draft={draft} setDraft={setDraft} dirty={dirty} />}
           </>
         )}
 
@@ -1485,6 +1496,66 @@ export function CaptureCard({
         )}
       </CardContent>
     </Card>
+  )
+}
+
+const DEFAULT_PHONE_PORT = 23411
+
+function PhoneLinkFields({
+  draft,
+  setDraft,
+  dirty,
+}: {
+  draft: AppConfig
+  setDraft: (c: AppConfig) => void
+  dirty: boolean
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const phone = draft.proxy.phone
+  const patch = (p: Partial<PhoneConfig>) =>
+    setDraft({ ...draft, proxy: { ...draft.proxy, phone: { ...phone, ...p } } })
+
+  return (
+    <>
+      <Toggle
+        label={t('settings.phone.enabled')}
+        value={phone.enabled}
+        onChange={(v) => patch({ enabled: v })}
+      />
+      <span className="text-xs text-muted-foreground">{t('settings.phone.enabled_hint')}</span>
+      {phone.enabled && (
+        <>
+          <Field label={t('settings.phone.port')} hint={t('settings.phone.port_hint')}>
+            <Input
+              type="number"
+              min={1}
+              max={65535}
+              value={phone.port || ''}
+              onChange={(e) =>
+                patch({ port: Math.min(65535, Math.max(0, Math.trunc(Number(e.target.value) || 0))) })
+              }
+              onBlur={() => phone.port === 0 && patch({ port: DEFAULT_PHONE_PORT })}
+            />
+          </Field>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {dirty && t('settings.phone.save_first')}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => setOpen(true)} disabled={dirty}>
+              {t('settings.phone.set_up')}
+            </Button>
+          </div>
+        </>
+      )}
+      {open && (
+        <PhoneLinkDialog
+          platform={draft.platform.kind}
+          port={phone.port}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   )
 }
 

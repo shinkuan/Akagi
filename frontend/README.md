@@ -26,6 +26,7 @@ src/
     Statusbar.tsx            Bottom strip
     TileFrame.tsx            Card + drag handle + close (×) button
     AddTileMenu.tsx          Restore hidden tiles
+    PhoneLinkDialog.tsx      QR codes and steps to play on a phone or tablet
     Mahgen.tsx               <mah-gen> React wrapper
     ui/                      shadcn primitives (copy-pasted; edit freely)
   routes/

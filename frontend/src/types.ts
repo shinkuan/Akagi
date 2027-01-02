@@ -256,11 +256,34 @@ export const OVERLAY_TOP_N_MAX = 5
 export const OVERLAY_OPACITY_MIN = 0.3
 export const OVERLAY_OPACITY_MAX = 1.0
 
+/** `[proxy.phone]` section. Mirrors `crate::config::PhoneConfig`. */
+export type PhoneConfig = { enabled: boolean; port: number }
+
+/** State of the phone link. Mirrors `crate::schema::PhoneLinkInfo`. */
+export type PhoneLinkInfo = {
+  /** WireGuard configuration for the QR code. Holds the phone's private key. */
+  phone_config: string | null
+  /** Why there is no `phone_config`. */
+  error: string | null
+  certificate_url: string
+  /** Likeliest first. */
+  addresses: { ip: string; interface: string }[]
+  running: boolean
+  last_seen_secs: number | null
+  dns_problem: 'no_servers' | 'fake_addresses' | null
+}
+
 export type AppConfig = {
   general: { first_run_completed: boolean; developer_mode: boolean }
   logging: { dir: string; level: string; all_level: string }
   platform: { kind: PlatformKind }
-  proxy: { enabled: boolean; addr: string; ca_dir: string; block_telemetry: boolean }
+  proxy: {
+    enabled: boolean
+    addr: string
+    ca_dir: string
+    block_telemetry: boolean
+    phone: PhoneConfig
+  }
   bot: {
     enabled: boolean
     active_4p: string
