@@ -868,8 +868,8 @@ async fn game_hosts_only_ever_resolve_to_the_tunnel() {
 /// Regression: one of Riichi City's hosts was missing from the domains. It is an
 /// alias of another, whose real address the phone then learned as well.
 #[tokio::test(flavor = "multi_thread")]
-async fn aliases_of_a_game_host_resolve_to_the_tunnel() {
-    let mut proxy = EchoProxy::start().await;
+async fn aliases_of_a_game_host_get_no_address() {
+    let proxy = EchoProxy::start().await;
     let names = NameServer::start().await;
     let link = PhoneLink::start(PhoneParams {
         dns: Some(vec![names.addr]),
@@ -879,15 +879,11 @@ async fn aliases_of_a_game_host_resolve_to_the_tunnel() {
     .unwrap();
     let mut phone = Phone::new(&link).await;
 
-    let alias = "alias.example.net";
-    for record_type in [RecordType::AAAA, RecordType::HTTPS] {
-        let answer = phone.ask(alias, record_type).await;
+    for record_type in [RecordType::A, RecordType::AAAA, RecordType::HTTPS] {
+        let answer = phone.ask("alias.example.net", record_type).await;
+        assert_eq!(answer.metadata.response_code, ResponseCode::ServFail);
         assert!(answer.answers.is_empty(), "{answer}");
     }
-    let ip = phone.resolve(alias).await;
-    assert_eq!(ip.octets()[..2], [198, 18]);
-    assert_eq!(phone.echo((ip, 443).into(), b"hi", PATIENCE).await, b"hi");
-    assert_eq!(proxy.target().await, "alias.example.net:443");
 }
 
 #[tokio::test(flavor = "multi_thread")]

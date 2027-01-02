@@ -144,7 +144,10 @@ impl Dns {
         }
         let forwarded = timeout(LOOKUP_TIMEOUT, self.forward(query, transport)).await;
         match forwarded.unwrap_or_else(|late| Err(late.into())) {
-            Ok(answer) if self.names_game_host(&answer) => self.game_answer(&message).to_vec().ok(),
+            Ok(answer) if self.names_game_host(&answer) => {
+                warn!("refused a name that is an alias of a game host");
+                reply(&message, ResponseCode::ServFail).to_vec().ok()
+            }
             Ok(answer) if transport == Transport::Udp && answer.len() > UDP_MAX => {
                 // Makes the phone ask again over TCP.
                 let mut answer = reply(&message, ResponseCode::NoError);
@@ -192,7 +195,9 @@ impl Dns {
     }
 
     /// Whether the name asked about is an alias of a game host. The phone would
-    /// also remember the real address of that host, and go around the tunnel.
+    /// also remember the real address of that host, and go around the tunnel. It
+    /// gets no fake address either: the proxy would look the name up again, and
+    /// whoever owns it could then point it at this PC.
     fn names_game_host(&self, answer: &[u8]) -> bool {
         let Ok(answer) = Message::from_vec(answer) else {
             return false;

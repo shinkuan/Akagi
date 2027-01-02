@@ -84,9 +84,13 @@ networks and the port of its servers in `routes.rs`, add the networks to
   proxy, and only for HoloMahjong. If that game shows no suggestions, check
   whether its server is in `HOLO_MAHJONG_NETWORKS` and on that port. UDP
   datagrams too large for the tunnel are dropped.
-- **An alias of a game host counts as a game host.** The answer for the alias
-  would also tell the phone the real address of the host behind it, and
-  connections to either would go around the tunnel.
+- **An alias of a game host gets no address.** The answer for the alias would
+  also tell the phone the real address of the host behind it, and connections to
+  either would go around the tunnel. Nor does it get a fake address. Anyone can
+  make such an alias, and the proxy looks the name up again when it connects, so
+  its owner could lead the phone to this PC or its network. The log then says
+  that an alias was refused; if a game stops working, its domain is missing from
+  `routes.rs`.
 - **A DNS provider of the phone's own goes around the link.** With a provider
   set under "Private DNS" on Android, or as secure DNS in a browser, the phone
   shows as connected but the game never reaches the proxy.
