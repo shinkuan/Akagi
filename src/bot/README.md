@@ -74,6 +74,11 @@ bridge to them.
   the client-wide `REQUEST_TIMEOUT`. Building an `ApiClient` builds a fresh
   connection pool, so hold one and reuse it. Consumed by `NativeBot` and by the
   `native_api_*` IPC commands (redeem a code, check a key, list models).
+  The server reads 3p/4p from the model name alone, never from the events, and
+  treats an omitted `model` as 4p. Always go through `model_arg(configured,
+  num_players)`, which sends `"3p"` for sanma with no configured model (the
+  plan's default 3p model). `react` does not toast the `model_fallback` notice
+  that id draws.
   Also wraps the whole-game review surface behind the Review page:
   `submit_review` (gzipped `POST /v3/review`, its own generous
   `REVIEW_SUBMIT_TIMEOUT` — the server replays the full game at submit),

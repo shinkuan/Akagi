@@ -127,8 +127,8 @@ impl NativeApiConfig {
         self.enabled && !self.base_url.trim().is_empty() && !self.key.trim().is_empty()
     }
 
-    /// Model id to request for the given player count. Empty string ⇒ omit the
-    /// `model` field and let the server pick its game default.
+    /// Configured model id for the given player count. Empty string ⇒ the plan's
+    /// default; [`crate::bot::api::model_arg`] turns that into what is sent.
     pub fn model_for(&self, num_players: u8) -> &str {
         if num_players == 3 {
             &self.model_3p

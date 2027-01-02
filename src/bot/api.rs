@@ -275,6 +275,20 @@ struct RedeemRequest<'a> {
     renew_key: Option<&'a str>,
 }
 
+/// Model id the server resolves to the plan's default 3p model.
+pub const DEFAULT_3P_MODEL: &str = "3p";
+
+/// The `model` to send: the configured id, or the default for the player count
+/// when blank. The server reads 3p/4p from the model name alone and takes an
+/// omitted one (`None`) as 4p, so sanma must always name a model.
+pub fn model_arg(configured: &str, num_players: u8) -> Option<&str> {
+    match configured.trim() {
+        "" if num_players == 3 => Some(DEFAULT_3P_MODEL),
+        "" => None,
+        id => Some(id),
+    }
+}
+
 /// Authenticated client bound to one server + key.
 ///
 /// Each `ApiClient` builds its own `reqwest::Client`, and with it a fresh
@@ -324,8 +338,8 @@ impl ApiClient {
         self
     }
 
-    /// `POST /v3/react` — the move for the final event of `events`. `model`
-    /// `None`/empty lets the server pick its game default.
+    /// `POST /v3/react` — the move for the final event of `events`. Get `model`
+    /// from [`model_arg`]: `None`/empty means the server's 4p default.
     ///
     /// Bounded by [`Self::react_timeout`] (the configured react timeout) rather
     /// than the client-wide [`REQUEST_TIMEOUT`]: this one blocks the bot's turn.
@@ -351,9 +365,14 @@ impl ApiClient {
             .await
             .context("POST /v3/react")?;
         let resp = check(resp, "react", &self.messages).await?;
-        decode::<ReactResponse>(resp, &self.messages)
-            .await
-            .context("parse /v3/react response")
+        let body = resp.bytes().await.context("read /v3/react response")?;
+        // `DEFAULT_3P_MODEL` is no listed model, so the server reports a fallback.
+        let expected =
+            |n: &ServerMessage| model == Some(DEFAULT_3P_MODEL) && n.code == "model_fallback";
+        if let Some(notice) = ServerMessage::from_body(&body).filter(|n| !expected(n)) {
+            self.messages.publish(&notice);
+        }
+        serde_json::from_slice(&body).context("parse /v3/react response")
     }
 
     /// `GET /v3/key` — the key's plan, expiry and live rate limits.
@@ -728,6 +747,33 @@ mod tests {
         assert_eq!(normalize_base("http://host:8080/"), "http://host:8080");
         assert_eq!(normalize_base("  https://host  "), "https://host");
         assert_eq!(normalize_base("http://host:8080"), "http://host:8080");
+    }
+
+    #[test]
+    fn model_arg_names_a_model_for_sanma_only() {
+        for blank in ["", "  "] {
+            assert_eq!(model_arg(blank, 3), Some("3p"));
+            assert_eq!(model_arg(blank, 4), None);
+        }
+        assert_eq!(model_arg(" 3p-x ", 3), Some("3p-x"));
+        assert_eq!(model_arg("4p-x", 4), Some("4p-x"));
+    }
+
+    /// Only the alias expects a fallback; a removed model is still reported.
+    #[tokio::test]
+    async fn a_fallback_from_a_named_model_is_toasted() {
+        let (base, served) = mock_http(vec![(
+            "200 OK",
+            r#"{"reaction":null,"message":{"level":"warning","code":"model_fallback","text":"No such model."}}"#.into(),
+        )]);
+        let tx = crate::event_bus::notify_bus();
+        let mut rx = tx.subscribe();
+        let client = ApiClient::new(&base, "K", "")
+            .unwrap()
+            .with_messages(ServerMessages::new(tx));
+        client.react(Some("3p-gone"), 0, vec![]).await.unwrap();
+        let _ = served.join();
+        assert_eq!(drain(&mut rx).len(), 1);
     }
 
     #[test]
@@ -1490,7 +1536,7 @@ mod tests {
         );
 
         let submitted = client
-            .submit_review(None, Some(seat), api_events)
+            .submit_review(model_arg("", num_players), Some(seat), api_events)
             .await
             .expect("POST /v3/review");
         println!(
