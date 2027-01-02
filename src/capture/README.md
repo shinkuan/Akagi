@@ -26,7 +26,9 @@ pub trait CaptureBackend: Send {
 ```
 
 `CaptureCtx` carries the buses and session. `ShutdownToken` is a
-cooperative cancellation handle wired to the supervisor.
+cooperative cancellation handle wired to the supervisor. Only one backend
+exists at a time: a restart waits until `run` has returned, so it must return
+soon after the shutdown.
 
 ## Adding a new backend
 

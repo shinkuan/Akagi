@@ -16,6 +16,7 @@ use crate::game_state::mahgen_view::MahgenView;
 use crate::game_state::snapshot::GameStateSnapshot;
 use crate::ipc::capture_supervisor::{
     restart_capture as restart_capture_inner, spawn_capture_supervisor,
+    stop_capture as stop_capture_inner,
 };
 use crate::ipc::overlay;
 use crate::ipc::state::AppState;
@@ -634,25 +635,10 @@ pub async fn remove_chrome_for_testing(
 /// nothing is running.
 #[tauri::command]
 pub async fn stop_capture(state: State<'_, AppState>) -> CmdResult<()> {
-    let (stop, force_close) = {
-        let mut ctl = state.capture_control.lock().await;
-        (ctl.stop.take(), ctl.force_close.clone())
-    };
-    // Kick in-flight WS flows first so the game client actually
-    // disconnects. Without this, hudsucker's graceful shutdown only
-    // blocks new connections; existing ones drain naturally and the
-    // user sees comm "still working" even after stop. (Chromium backend
-    // ignores this — its shutdown closes the browser process directly.)
-    force_close.notify_waiters();
-    match stop {
-        Some(tx) => {
-            // Receiver dropped means the task already exited — that's fine,
-            // we still cleared `stop` and the status forwarder will catch
-            // up via the next CaptureStatus emission.
-            let _ = tx.send(());
-            Ok(())
-        }
-        None => Err("capture backend is not running".into()),
+    if stop_capture_inner(&state).await {
+        Ok(())
+    } else {
+        Err("capture backend is not running".into())
     }
 }
 

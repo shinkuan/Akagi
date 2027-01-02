@@ -32,12 +32,13 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use tokio::sync::{oneshot, Mutex, Notify, RwLock};
+use tokio::sync::{watch, Mutex, Notify, RwLock};
+use tokio::task::JoinHandle;
 
 /// Per-running-capture-backend control handle.
 ///
-/// `stop` is `Some` while the backend task is alive; sending `()`
-/// triggers graceful shutdown and the task exits. After exit the
+/// `stop` is `Some` while the backend runs; sending `()` triggers
+/// graceful shutdown and the task exits. After exit the
 /// supervisor sets `stop = None` and updates `status`.
 ///
 /// `force_close` is shared with the hudsucker handler when MITM is the
@@ -47,7 +48,7 @@ use tokio::sync::{oneshot, Mutex, Notify, RwLock};
 /// otherwise drain naturally). The Chromium backend ignores it.
 pub struct CaptureControl {
     pub status: CaptureStatus,
-    pub stop: Option<oneshot::Sender<()>>,
+    pub stop: Option<watch::Sender<()>>,
     pub force_close: Arc<Notify>,
 }
 
@@ -85,6 +86,9 @@ pub struct AppState {
     /// Latest BotStatus seen on the bus. Forwarder writes; commands read.
     pub bot_status: Arc<RwLock<BotStatus>>,
     pub capture_control: Arc<Mutex<CaptureControl>>,
+    /// The backend's task. Locked for as long as a backend is being started or
+    /// replaced.
+    pub capture_task: Arc<Mutex<Option<JoinHandle<()>>>>,
     /// Live game-state mirror. Future IPC commands lock this and call
     /// `snapshot()` to expose hands/scores/dora to the frontend.
     pub game_tracker: Arc<Mutex<GameTracker>>,
@@ -172,6 +176,7 @@ impl AppState {
             history_bus,
             bot_status: Arc::new(RwLock::new(BotStatus::Idle)),
             capture_control: Arc::new(Mutex::new(CaptureControl::default())),
+            capture_task: Arc::default(),
             game_tracker,
             analysis_cache,
             history_store,

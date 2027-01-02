@@ -61,7 +61,7 @@ without waiting for the next event.
 | Command          | Args                  | Returns                  | Notes                        |
 |------------------|-----------------------|--------------------------|------------------------------|
 | `get_config`     | —                     | `AppConfig`              | Live read of in-memory config|
-| `update_config`  | `new_config`          | `()`                     | Persists to TOML; subsystems do **not** auto-restart. Does reconcile the overlay window against `overlay.*` |
+| `update_config`  | `new_config`          | `()`                     | Persists to TOML. Restarts the capture if `proxy`, `capture` or the platform changed; other subsystems do **not** auto-restart. Does reconcile the overlay window against `overlay.*` |
 | `set_overlay_enabled` | `enabled`        | `()`                     | Flips + persists `overlay.enabled` and opens/closes the window. Exists so the overlay's own close button doesn't have to round-trip a whole `AppConfig` |
 | `list_bots`      | —                     | `Vec<BotInfo>`           | Re-scans `cfg.bot.dir`       |
 | `set_active_bot` | `mode, name`          | `()`                     | Updates + persists `bot.active_4p` or `bot.active_3p` (`mode` ∈ `"4p"` / `"3p"`); empty `name` clears the slot |

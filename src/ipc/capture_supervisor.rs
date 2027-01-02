@@ -3,13 +3,15 @@
 //! One supervisor instance multiplexes the two backends
 //! (`HudsuckerBackend`, `ChromiumBackend`) — the one that runs is
 //! determined by `cfg.capture.mode`. Owns `state.capture_control`
-//! (start/stop oneshot + force-close `Notify`) and emits onto
+//! (stop signal + force-close `Notify`) and emits onto
 //! `state.capture_status_bus`.
 //!
+//! `state.capture_task` holds the backend's task. Its lock is kept for the
+//! whole of a start or restart, so there is never more than one backend.
+//!
 //! `CaptureStatus::Starting` is reserved for future use but not emitted
-//! today — both backends do their startup work synchronously inside
-//! `spawn_capture_supervisor` before returning, so we transition
-//! straight to `Running`.
+//! today: `Running` is set before the backend has started, and a backend
+//! that fails to start flips it to `Error`.
 
 use crate::capture::{
     chromium::ChromiumBackend, hudsucker_backend::HudsuckerBackend, CaptureBackend, CaptureCtx,
@@ -19,8 +21,7 @@ use crate::config::CaptureMode;
 use crate::ipc::state::AppState;
 use crate::schema::{CaptureKind, CaptureStatus, Notification};
 use anyhow::Result;
-use std::time::Duration;
-use tokio::sync::broadcast;
+use tokio::task::JoinHandle;
 use tracing::{error, info, warn};
 
 fn schema_kind(k: RtCaptureKind) -> CaptureKind {
@@ -30,59 +31,49 @@ fn schema_kind(k: RtCaptureKind) -> CaptureKind {
     }
 }
 
-/// Stop the running backend (if any) and wait briefly for the
-/// supervisor task to flip status to `Stopped` before returning. Used by
-/// `restart_capture` so the spawn that follows starts on a clean slate.
-async fn stop_and_wait(state: &AppState, max_wait: Duration) {
-    // Subscribe *before* signalling shutdown so we can't lose the
-    // resulting status emission to a race.
-    let mut rx = state.capture_status_bus.subscribe();
-
+/// Tell the running backend to stop. Returns `false` if there is none.
+pub async fn stop_capture(state: &AppState) -> bool {
     let (stop, force_close) = {
         let mut ctl = state.capture_control.lock().await;
         (ctl.stop.take(), ctl.force_close.clone())
     };
-    let Some(tx) = stop else {
-        return; // not running
-    };
-    // Kick in-flight WS flows so existing connections actually disconnect
-    // (mirrors stop_capture semantics).
+    // Kick in-flight WS flows first so the game client actually
+    // disconnects. Without this, hudsucker's graceful shutdown only
+    // blocks new connections; existing ones drain naturally and the
+    // user sees comm "still working" even after stop. (Chromium backend
+    // ignores this — its shutdown closes the browser process directly.)
     force_close.notify_waiters();
-    let _ = tx.send(());
-
-    let _ = tokio::time::timeout(max_wait, async {
-        loop {
-            match rx.recv().await {
-                Ok(CaptureStatus::Stopped) | Ok(CaptureStatus::Error { .. }) => break,
-                Ok(_) => continue,
-                Err(broadcast::error::RecvError::Closed) => break,
-                Err(broadcast::error::RecvError::Lagged(_)) => continue,
-            }
-        }
-    })
-    .await;
+    // An error means the task already exited.
+    stop.map(|stop| stop.send(())).is_some()
 }
 
 /// Stop the running backend (if any) and start a fresh one based on the
 /// current `cfg.capture.mode`. Idempotent: safe to call when nothing is
 /// running (becomes a plain `spawn`).
 pub async fn restart_capture(state: AppState) -> Result<()> {
-    stop_and_wait(&state, Duration::from_secs(2)).await;
-    spawn_capture_supervisor(state).await
+    let mut task = state.capture_task.lock().await;
+    stop_capture(&state).await;
+    start(&state, &mut task).await;
+    Ok(())
 }
 
 /// Spawn the capture supervisor task and wire it into
 /// `state.capture_control`. Returns once the task has been spawned (not
 /// when the backend is actually live).
 pub async fn spawn_capture_supervisor(state: AppState) -> Result<()> {
-    // Defensive: if a previous task is still alive, refuse rather than
-    // race two oneshots into the same control slot.
-    {
-        let ctl = state.capture_control.lock().await;
-        if ctl.stop.is_some() {
-            warn!("capture supervisor: backend already running, ignoring spawn");
-            return Ok(());
-        }
+    let mut task = state.capture_task.lock().await;
+    if state.capture_control.lock().await.stop.is_some() {
+        warn!("capture supervisor: backend already running, ignoring spawn");
+        return Ok(());
+    }
+    start(&state, &mut task).await;
+    Ok(())
+}
+
+async fn start(state: &AppState, task: &mut Option<JoinHandle<()>>) {
+    // The old backend has its ports, or the browser profile, until it is gone.
+    if let Some(old) = task {
+        let _ = old.await;
     }
 
     let (mode, proxy_cfg, chromium_cfg, http_cfg, platform) = {
@@ -96,11 +87,7 @@ pub async fn spawn_capture_supervisor(state: AppState) -> Result<()> {
         )
     };
 
-    // Build a fresh shutdown token for this run. Stored in
-    // `capture_control.stop` as a oneshot-via-Notify shim: command-side
-    // `stop_capture` calls `notify_waiters()` on `force_close` for the
-    // hudsucker WS-kick AND fires the oneshot; we plumb both here.
-    let (shutdown_token, shutdown_notify) = ShutdownToken::new();
+    let (shutdown_token, stop) = ShutdownToken::new();
 
     // Build backend per mode.
     let backend: Box<dyn CaptureBackend> = match mode {
@@ -149,26 +136,14 @@ pub async fn spawn_capture_supervisor(state: AppState) -> Result<()> {
     let control = state.capture_control.clone();
     let notify_bus = state.notify_bus.clone();
 
-    // Splice shutdown_notify into a oneshot-shaped trigger for
-    // `capture_control.stop`. The existing API (commands::stop_capture)
-    // sends `()` on the oneshot; we flip `notify_waiters` in response.
-    let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
-    {
-        let mut ctl = state.capture_control.lock().await;
-        ctl.stop = Some(stop_tx);
-    }
-    let shutdown_notify_for_relay = shutdown_notify.clone();
-    tokio::spawn(async move {
-        let _ = (&mut stop_rx).await;
-        shutdown_notify_for_relay.notify_waiters();
-    });
+    state.capture_control.lock().await.stop = Some(stop);
 
     info!(
         "capture supervisor: starting {} backend ({})",
         descriptor.kind.as_str(),
         label
     );
-    tokio::spawn(async move {
+    *task = Some(tokio::spawn(async move {
         let result = backend.run(ctx, shutdown_token).await;
         let next = match &result {
             Ok(()) => {
@@ -202,9 +177,7 @@ pub async fn spawn_capture_supervisor(state: AppState) -> Result<()> {
             ctl.status = next.clone();
         }
         let _ = status_bus.send(next);
-    });
-
-    Ok(())
+    }));
 }
 
 fn kind_label(k: CaptureKind) -> &'static str {
