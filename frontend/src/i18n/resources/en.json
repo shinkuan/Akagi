@@ -1055,6 +1055,13 @@
       "settings_button": "Announcements"
     },
     "entries": {
+      "v3_11_0": {
+        "title": "Play on a phone with Akagi on the PC, and some bug fixes",
+        "phone_link_title": "Play on a phone, see the suggestions on the PC",
+        "phone_link_desc": "The phone connects to this PC with WireGuard, and the suggestions appear in Akagi on the PC.",
+        "fixes_title": "Bug fixes",
+        "fixes_desc": "Fixed some bugs."
+      },
       "akagi_ios": {
         "title": "Akagi for iOS: suggestions with only an iPhone",
         "no_pc_title": "No PC needed",

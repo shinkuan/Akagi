@@ -1055,6 +1055,13 @@
       "settings_button": "公告"
     },
     "entries": {
+      "v3_11_0": {
+        "title": "用手機玩、在電腦上看建議，以及一些錯誤修正",
+        "phone_link_title": "用手機玩，在電腦上看建議",
+        "phone_link_desc": "手機用 WireGuard 連到這台電腦，建議就會顯示在電腦上的 Akagi。",
+        "fixes_title": "錯誤修正",
+        "fixes_desc": "修正了一些錯誤。"
+      },
       "akagi_ios": {
         "title": "Akagi iOS 版：只用 iPhone 就能看建議",
         "no_pc_title": "不需要電腦",

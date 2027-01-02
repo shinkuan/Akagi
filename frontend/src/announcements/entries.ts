@@ -12,10 +12,12 @@ import {
   Gamepad2,
   MousePointer2,
   Package,
+  QrCode,
   RefreshCw,
   SearchCheck,
   SlidersHorizontal,
   Smartphone,
+  Wrench,
   Zap,
 } from 'lucide-react'
 
@@ -72,8 +74,17 @@ export const AKAGI_IOS_ENTRY_ID = 'akagi_ios'
  */
 export const ANNOUNCEMENTS: AnnouncementEntry[] = [
   {
-    id: AKAGI_IOS_ENTRY_ID,
+    id: 'v3_11_0',
     date: '2027-01-02',
+    version: '3.11.0',
+    features: [
+      { icon: QrCode, key: 'phone_link' },
+      { icon: Wrench, key: 'fixes' },
+    ],
+  },
+  {
+    id: AKAGI_IOS_ENTRY_ID,
+    date: '2027-01-01',
     link: AKAGI_IOS_SHORTCUT_URL,
     linkQr: true,
     features: [

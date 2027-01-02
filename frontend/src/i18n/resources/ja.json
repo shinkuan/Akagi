@@ -1055,6 +1055,13 @@
       "settings_button": "お知らせ"
     },
     "entries": {
+      "v3_11_0": {
+        "title": "スマートフォンでプレイして PC で候補を表示、不具合の修正",
+        "phone_link_title": "スマートフォンでプレイし、PC で候補を表示",
+        "phone_link_desc": "スマートフォンから WireGuard でこの PC に接続すると、候補が PC の Akagi に表示されます。",
+        "fixes_title": "不具合の修正",
+        "fixes_desc": "いくつかの不具合を修正しました。"
+      },
       "akagi_ios": {
         "title": "Akagi iOS 版：iPhone だけで候補を表示",
         "no_pc_title": "PC は不要",
