@@ -4,7 +4,9 @@
 mod common;
 
 use akagi::config::AppConfig;
-use akagi::ipc::capture_supervisor::{restart_capture, spawn_capture_supervisor, stop_capture};
+use akagi::ipc::capture_supervisor::{
+    reset_phone_keys, restart_capture, spawn_capture_supervisor, stop_capture,
+};
 use akagi::ipc::AppState;
 use akagi::logger::Session;
 use akagi::schema::{CaptureStatus, Platform};
@@ -14,7 +16,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::time::timeout;
 
 fn state(dir: &Path, config: AppConfig) -> AppState {
@@ -39,6 +41,10 @@ fn state(dir: &Path, config: AppConfig) -> AppState {
     )
 }
 
+fn link_runs(state: &AppState) -> bool {
+    state.phone_link.lock().unwrap().is_some()
+}
+
 /// Waits until the backend that was started last has the proxy port.
 async fn ping(port: u16) {
     wait_until_listening(port).await;
@@ -46,14 +52,16 @@ async fn ping(port: u16) {
     assert!(answer.ends_with("pong"), "{answer}");
 }
 
-/// Waits for the backend to end, then checks that its port is free.
-async fn ended(state: &AppState, proxy: u16) {
+/// Waits for the backend to end, then checks that both its ports are free.
+async fn ended(state: &AppState, proxy: u16, phone: u16) {
     let task = state.capture_task.lock().await.take().unwrap();
     timeout(Duration::from_secs(5), task)
         .await
         .unwrap()
         .unwrap();
     TcpListener::bind(("127.0.0.1", proxy)).await.unwrap();
+    UdpSocket::bind(("0.0.0.0", phone)).await.unwrap();
+    assert!(!link_runs(state));
     let status = state.capture_control.lock().await.status.clone();
     assert!(matches!(status, CaptureStatus::Stopped), "{status:?}");
 }
@@ -62,16 +70,21 @@ async fn ended(state: &AppState, proxy: u16) {
 async fn one_backend_runs_at_a_time() {
     let tmp = tempfile::tempdir().unwrap();
     let proxy = free_port().await;
+    let free = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+    let phone = free.local_addr().unwrap().port();
+    drop(free);
     let mut config = AppConfig::default();
     config.proxy.addr = format!("127.0.0.1:{proxy}");
     config.proxy.ca_dir = tmp.path().join("ca");
+    config.proxy.phone.enabled = true;
+    config.proxy.phone.port = phone;
     let state = state(tmp.path(), config);
     let mut statuses = state.capture_status_bus.subscribe();
 
     // Stopping right away is not too early for the backend to notice.
     spawn_capture_supervisor(state.clone()).await.unwrap();
     assert!(stop_capture(&state).await);
-    ended(&state, proxy).await;
+    ended(&state, proxy, phone).await;
     assert!(!stop_capture(&state).await);
 
     // A request that gets no answer does not keep the port from the next one.
@@ -85,6 +98,7 @@ async fn one_backend_runs_at_a_time() {
     let _request = silent.accept().await.unwrap();
     restart_capture(state.clone()).await.unwrap();
     ping(proxy).await;
+    assert!(link_runs(&state));
 
     // Restarts at the same time, as from two changes to the settings.
     let restarts = [(); 3].map(|()| tokio::spawn(restart_capture(state.clone())));
@@ -92,9 +106,20 @@ async fn one_backend_runs_at_a_time() {
         restart.await.unwrap().unwrap();
     }
     ping(proxy).await;
+    assert!(link_runs(&state));
+
+    // New keys bring back a link that could not read the old ones.
+    let keys = tmp.path().join("ca/akagi-phone.toml");
+    std::fs::write(&keys, "damaged").unwrap();
+    restart_capture(state.clone()).await.unwrap();
+    ping(proxy).await;
+    assert!(!link_runs(&state));
+    reset_phone_keys(state.clone()).await.unwrap();
+    ping(proxy).await;
+    assert!(link_runs(&state));
 
     assert!(stop_capture(&state).await);
-    ended(&state, proxy).await;
+    ended(&state, proxy, phone).await;
     while let Ok(status) = statuses.try_recv() {
         assert!(!matches!(status, CaptureStatus::Error { .. }), "{status:?}");
     }

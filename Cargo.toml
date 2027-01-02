@@ -98,6 +98,7 @@ hickory-resolver = { version = "0.26.4", default-features = false, features = ["
 hyper-util = { version = "0.1.20", default-features = false, features = ["client-legacy", "client-proxy", "http1", "tokio"] }
 tower-service = "0.3.3"
 ipnet = "2.12.3"
+netdev = "0.48.2"
 
 # Windows-only: find + terminate a surviving controlled Chromium by its command
 # line when reopening (Chrome writes no SingletonLock file on Windows, so the

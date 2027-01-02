@@ -14,8 +14,8 @@
 //! that fails to start flips it to `Error`.
 
 use crate::capture::{
-    chromium::ChromiumBackend, hudsucker_backend::HudsuckerBackend, CaptureBackend, CaptureCtx,
-    CaptureKind as RtCaptureKind, ShutdownToken,
+    chromium::ChromiumBackend, hudsucker_backend::HudsuckerBackend, phone, CaptureBackend,
+    CaptureCtx, CaptureKind as RtCaptureKind, ShutdownToken,
 };
 use crate::config::CaptureMode;
 use crate::ipc::state::AppState;
@@ -70,6 +70,22 @@ pub async fn spawn_capture_supervisor(state: AppState) -> Result<()> {
     Ok(())
 }
 
+/// Replace the phone link's keys, so a phone set up before is shut out.
+pub async fn reset_phone_keys(state: AppState) -> Result<()> {
+    let (mode, proxy) = {
+        let cfg = state.config.read().await;
+        (cfg.capture.mode, cfg.proxy.clone())
+    };
+    phone::reset_keys(&proxy)?;
+    // Not only if the link is up: the backend may have read the old keys just
+    // now, or failed to read them because they were damaged.
+    let running = state.capture_control.lock().await.stop.is_some();
+    if running && mode == CaptureMode::Mitm && proxy.phone.enabled {
+        restart_capture(state).await?;
+    }
+    Ok(())
+}
+
 async fn start(state: &AppState, task: &mut Option<JoinHandle<()>>) {
     // The old backend has its ports, or the browser profile, until it is gone.
     if let Some(old) = task {
@@ -100,6 +116,7 @@ async fn start(state: &AppState, task: &mut Option<JoinHandle<()>>) {
                 proxy_cfg.clone(),
                 http_cfg.clone(),
                 force_close,
+                state.phone_link.clone(),
             ))
         }
         CaptureMode::Chromium => Box::new(ChromiumBackend::new(chromium_cfg)),

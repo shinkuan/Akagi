@@ -1,26 +1,36 @@
 //! Drives the phone link with a simulated phone: WireGuard from `boringtun`,
 //! TCP and UDP from `smoltcp`, a different stack from the one under test.
 
+use akagi::capture::hudsucker_backend::HudsuckerBackend;
+use akagi::capture::phone::{info, SharedPhoneLink};
+use akagi::capture::{CaptureBackend, CaptureCtx, ShutdownToken};
+use akagi::config::{HttpCaptureConfig, PhoneConfig, Platform, ProxyConfig};
+use akagi::event_bus::{mjai_bus, notify_bus};
+use akagi::logger::Session;
 use akagi::phone::x25519::{PublicKey, StaticSecret};
 use akagi::phone::{DnsProblem, PhoneLink, PhoneParams, TunnelKeys, GATEWAY_IP, MTU, PHONE_IP};
+use base64::prelude::{Engine, BASE64_STANDARD};
 use boringtun::noise::{Tunn, TunnResult};
 use hickory_proto::op::{Message, Query, ResponseCode};
 use hickory_proto::rr::rdata::{A, CNAME};
 use hickory_proto::rr::{Name, RData, Record, RecordType};
+use hudsucker::rustls::pki_types::CertificateDer;
+use hudsucker::rustls::{ClientConfig, ClientConnection, RootCertStore};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use smoltcp::iface::{Config, Interface, SocketSet};
 use smoltcp::phy::{self, DeviceCapabilities, Medium};
 use smoltcp::socket::{tcp, udp};
 use smoltcp::time::Instant as SmolInstant;
 use smoltcp::wire::{HardwareAddress, IpCidr};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpListener, UdpSocket};
-use tokio::sync::mpsc;
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::{mpsc, Notify};
 
 const SERVER_KEY: [u8; 32] = [1; 32];
 const PHONE_KEY: [u8; 32] = [2; 32];
@@ -310,6 +320,30 @@ impl Phone {
     async fn with(link: &PhoneLink, ip: Ipv4Addr, key: [u8; 32], preshared: [u8; 32]) -> Self {
         let server = PublicKey::from(&StaticSecret::from(SERVER_KEY));
         Self::connect(link.local_addr(), server, ip, key, preshared).await
+    }
+
+    /// Sets the phone up as the WireGuard app does from a QR code.
+    async fn from_config(config: &str) -> Self {
+        let lines = config.lines().filter_map(|line| line.split_once(" = "));
+        let value: HashMap<_, _> = lines.collect();
+        let key = |name| -> [u8; 32] {
+            let key = BASE64_STANDARD.decode(value[name]).unwrap();
+            key.try_into().unwrap()
+        };
+        assert_eq!(value["DNS"], GATEWAY_IP.to_string());
+        assert_eq!(value["MTU"], MTU.to_string());
+        Self::connect(
+            value["Endpoint"].parse().unwrap(),
+            key("PublicKey").into(),
+            value["Address"]
+                .strip_suffix("/32")
+                .unwrap()
+                .parse()
+                .unwrap(),
+            key("PrivateKey"),
+            key("PresharedKey"),
+        )
+        .await
     }
 
     async fn connect(
@@ -987,6 +1021,124 @@ async fn phone_can_download_the_certificate() {
 
     let (head, _) = phone.get("/favicon.ico").await;
     assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+}
+
+/// Sends `host` a request over TLS that the proxy blocks as telemetry, so the
+/// answer is its own. Trusts only `root`.
+async fn beacon_over_tls(phone: &mut Phone, host: &'static str, root: Vec<u8>) -> String {
+    let mut roots = RootCertStore::empty();
+    roots.add(CertificateDer::from(root)).unwrap();
+    let config = ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let name = host.try_into().unwrap();
+    let mut client = ClientConnection::new(Arc::new(config), name).unwrap();
+    let request = format!("GET /game_manager/TslogServlet HTTP/1.1\r\nHost: {host}\r\n\r\n");
+    client.writer().write_all(request.as_bytes()).unwrap();
+
+    let (mut read, mut answer) = (0, Vec::new());
+    let talk = |got: &[u8], out: &mut Vec<u8>| {
+        let mut new = &got[read..];
+        read = got.len();
+        while !new.is_empty() {
+            client.read_tls(&mut new).unwrap();
+            client.process_new_packets().unwrap();
+        }
+        while client.wants_write() {
+            client.write_tls(out).unwrap();
+        }
+        // It reports `WouldBlock` once it has read what there is.
+        let _ = client.reader().read_to_end(&mut answer);
+        answer.ends_with(b"\r\n\r\n")
+    };
+    let to = (phone.resolve(host).await, 443).into();
+    phone.converse(to, talk, PATIENCE).await;
+    String::from_utf8(answer).unwrap()
+}
+
+/// The whole way from the QR code to the real proxy. One test, as a process
+/// can only have one `Session`.
+#[tokio::test(flavor = "multi_thread")]
+async fn capture_backend_runs_the_link_next_to_the_proxy() {
+    let tmp = tempfile::tempdir().unwrap();
+    let session = Session::init(&tmp.path().join("logs"), "info", "info", &[]).unwrap();
+    let notify_bus = notify_bus();
+    let mut notices = notify_bus.subscribe();
+    let ctx = CaptureCtx {
+        session: Arc::new(session),
+        platform: Platform::Majsoul,
+        mjai_bus: mjai_bus(),
+        notify_bus,
+        autoplay: None,
+        http: HttpCaptureConfig::default(),
+    };
+    let free = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy_addr = free.local_addr().unwrap();
+    drop(free);
+    let taken = UdpSocket::bind("0.0.0.0:0").await.unwrap();
+    let config = ProxyConfig {
+        addr: proxy_addr.to_string(),
+        ca_dir: tmp.path().join("ca"),
+        phone: PhoneConfig {
+            enabled: true,
+            port: taken.local_addr().unwrap().port(),
+        },
+        ..ProxyConfig::default()
+    };
+    let link = SharedPhoneLink::default();
+    let start = || {
+        let force_close = Arc::new(Notify::new());
+        let http = HttpCaptureConfig::default();
+        let backend = HudsuckerBackend::new(config.clone(), http, force_close, link.clone());
+        let (shutdown, stop) = ShutdownToken::new();
+        (
+            tokio::spawn(Box::new(backend).run(ctx.clone(), shutdown)),
+            stop,
+        )
+    };
+    let proxy_listens = || async move {
+        while TcpStream::connect(proxy_addr).await.is_err() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let limit = Duration::from_secs(5);
+
+    // Without its port the link stays off, and the proxy runs all the same.
+    let (backend, stop) = start();
+    tokio::time::timeout(limit, proxy_listens()).await.unwrap();
+    assert!(!info(&config, &link, Some(Ipv4Addr::LOCALHOST)).running);
+    let notice = notices.try_recv().unwrap();
+    assert_eq!(notice.id.as_deref(), Some("phone-link-error"));
+    stop.send(()).unwrap();
+    tokio::time::timeout(limit, backend)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    drop(taken);
+
+    let (backend, stop) = start();
+    tokio::time::timeout(limit, proxy_listens()).await.unwrap();
+    let before = info(&config, &link, Some(Ipv4Addr::LOCALHOST));
+    assert!(before.running && before.last_seen_secs.is_none());
+    let mut phone = Phone::from_config(&before.phone_config.unwrap()).await;
+    let (_, certificate) = phone.get("/").await;
+    let answer = beacon_over_tls(&mut phone, "game.maj-soul.com", certificate).await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer:?}");
+    assert!(info(&config, &link, Some(Ipv4Addr::LOCALHOST))
+        .last_seen_secs
+        .is_some());
+
+    stop.send(()).unwrap();
+    tokio::time::timeout(limit, backend)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(!info(&config, &link, Some(Ipv4Addr::LOCALHOST)).running);
+    UdpSocket::bind(("0.0.0.0", config.phone.port))
+        .await
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread")]

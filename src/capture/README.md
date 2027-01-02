@@ -10,7 +10,10 @@ running.
 
 - **`hudsucker_backend::HudsuckerBackend`** — Wraps the existing
   `crate::proxy::start_proxy`. The user routes traffic through the MITM
-  proxy by setting their system proxy and trusting the generated CA.
+  proxy by setting their system proxy and trusting the generated CA. With
+  `[proxy.phone] enabled` it also runs the phone link (`phone.rs`, which works
+  out the settings; the link itself is `crate::phone`). If the link cannot
+  start, the user gets a notice and the proxy runs without it.
 - **`chromium::ChromiumBackend`** — Launches a Chromium-family browser
   with `--user-data-dir=<our profile>` and intercepts WebSocket frames
   via the Chrome DevTools Protocol. No proxy / CA setup.

@@ -24,7 +24,7 @@ The refusal also pushes a **sticky `warn` toast** (id `proxy-loopback-connect`) 
 
 ## A tunnel serves one host
 
-Over HTTP/2 a request inside an intercepted tunnel names its own host, and hudsucker forwards it there. `handle_request` therefore remembers the `CONNECT` target and answers `421` to anything else, including a nested `CONNECT`. Without this, whoever may open one tunnel could reach every service this PC can. Tunnels to a bare IP address are exempt: redirectors open them, and the client inside may name the host it meant. Covered by `tests/proxy_tunnel_authority.rs`.
+Over HTTP/2 a request inside an intercepted tunnel names its own host, and hudsucker forwards it there. `handle_request` therefore remembers the `CONNECT` target and answers `421` to anything else, including a nested `CONNECT`. Without this, whoever may open one tunnel (a phone on the phone link, for example) could reach every service this PC can. Tunnels to a bare IP address are exempt: redirectors open them, and the client inside may name the host it meant. The phone link opens tunnels by name, except for HoloMahjong, whose tunnels are never intercepted. Covered by `tests/proxy_tunnel_authority.rs`.
 
 ## CA Certificate
 
@@ -52,6 +52,10 @@ enabled = true
 addr = "127.0.0.1:23410"
 ca_dir = "./ca"
 block_telemetry = true
+
+[proxy.phone]           # play on a phone, see src/phone/README.md
+enabled = false
+port = 23411            # UDP
 ```
 
 ## HTTP capture

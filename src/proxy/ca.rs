@@ -9,7 +9,7 @@ use hudsucker::{
     rustls::{
         self,
         crypto::CryptoProvider,
-        pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
+        pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
         ServerConfig,
     },
 };
@@ -71,6 +71,15 @@ pub fn load_or_generate(dir: &Path) -> Result<IpAwareAuthority> {
         issuer,
         rustls::crypto::aws_lc_rs::default_provider(),
     ))
+}
+
+/// The CA certificate in `dir` as DER, which is made if there is none.
+pub fn ca_certificate(dir: &Path) -> Result<Vec<u8>> {
+    load_or_generate(dir)?;
+    // Only the certificate, in case the user's file also holds the key.
+    let certificate = CertificateDer::from_pem_file(dir.join(format!("{BASENAME}.cer")))
+        .context("Failed to read CA cert")?;
+    Ok(certificate.to_vec())
 }
 
 /// The certificate in `pem`, without a key that the user's file may also hold.
@@ -334,6 +343,15 @@ mod tests {
         let valid = leaf.validity();
         let seconds = valid.not_after.timestamp() - valid.not_before.timestamp();
         assert!(seconds <= 825 * 24 * 60 * 60, "{seconds}");
+    }
+
+    #[test]
+    fn ca_certificate_leaves_out_a_key_in_the_same_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cert_pem, key_pem, cert_der, _) = generate_ca().unwrap();
+        std::fs::write(dir.path().join("akagi-ca.key"), &key_pem).unwrap();
+        std::fs::write(dir.path().join("akagi-ca.cer"), cert_pem + &key_pem).unwrap();
+        assert_eq!(ca_certificate(dir.path()).unwrap(), cert_der);
     }
 
     #[cfg(unix)]

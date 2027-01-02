@@ -11,22 +11,24 @@ use crate::bot::manifest::{self, BotSource};
 use crate::bot::runtime;
 use crate::bot::sync_guard::SyncGuard;
 use crate::bot::{BotEntry, BotRegistry};
+use crate::capture::phone;
 use crate::config::AppConfig;
 use crate::game_state::mahgen_view::MahgenView;
 use crate::game_state::snapshot::GameStateSnapshot;
 use crate::ipc::capture_supervisor::{
-    restart_capture as restart_capture_inner, spawn_capture_supervisor,
+    reset_phone_keys, restart_capture as restart_capture_inner, spawn_capture_supervisor,
     stop_capture as stop_capture_inner,
 };
 use crate::ipc::overlay;
 use crate::ipc::state::AppState;
 use crate::schema::{
     BotInfo, BotSettings, GameRecord, HistoryEvent, HistoryEventLog, HistoryFilter, HoraScoreInfo,
-    InspectorEntry, LogEntry, LogSessionInfo, Notification, ReadInspectorRequest,
+    InspectorEntry, LogEntry, LogSessionInfo, Notification, PhoneLinkInfo, ReadInspectorRequest,
     ReadInspectorResponse, ReadLogRequest, ReadLogResponse, Snapshot,
 };
 use crate::util::resolve_dir;
 use std::collections::BTreeMap;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, State};
 
@@ -570,6 +572,29 @@ pub async fn restart_capture(state: State<'_, AppState>) -> CmdResult<()> {
     restart_capture_inner((*state).clone())
         .await
         .map_err(|e| format!("restart capture: {e:#}"))
+}
+
+/// State of the phone link and the configuration for the phone. The dialog
+/// that shows it polls this.
+#[tauri::command]
+pub async fn phone_link_info(
+    ip: Option<Ipv4Addr>,
+    state: State<'_, AppState>,
+) -> CmdResult<PhoneLinkInfo> {
+    let proxy = state.config.read().await.proxy.clone();
+    let link = state.phone_link.clone();
+    tokio::task::spawn_blocking(move || phone::info(&proxy, &link, ip))
+        .await
+        .map_err(|e| format!("phone link: {e}"))
+}
+
+/// Replace the tunnel's keys, so a phone set up before is shut out. Restarts
+/// the capture if it runs with the phone link turned on.
+#[tauri::command]
+pub async fn phone_link_reset_keys(state: State<'_, AppState>) -> CmdResult<()> {
+    reset_phone_keys((*state).clone())
+        .await
+        .map_err(|e| format!("reset phone link keys: {e:#}"))
 }
 
 /// Probe the system for installed Chromium-family browsers. Surface in the
@@ -1910,6 +1935,8 @@ macro_rules! ipc_handlers {
             $crate::ipc::commands::stop_capture,
             $crate::ipc::commands::restart_capture,
             $crate::ipc::commands::get_capture_status,
+            $crate::ipc::commands::phone_link_info,
+            $crate::ipc::commands::phone_link_reset_keys,
             $crate::ipc::commands::detect_system_chrome,
             $crate::ipc::commands::list_cft_installed,
             $crate::ipc::commands::download_chrome_for_testing,

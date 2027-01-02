@@ -18,8 +18,8 @@ pub use inspector::{
     HttpHeader, HttpPhase, InspectorEntry, ParsedFrame, WITHHELD,
 };
 pub use ipc::{
-    BotInfo, BotSettings, BotStatus, CaptureKind, CaptureStatus, HoraScoreInfo, LoadStage,
-    LogEntry, LogSessionInfo, Notification, NotifyLevel, PackLogsRequest, ReadInspectorRequest,
-    ReadInspectorResponse, ReadLogRequest, ReadLogResponse, Snapshot,
+    BotInfo, BotSettings, BotStatus, CaptureKind, CaptureStatus, HoraScoreInfo, LanAddress,
+    LoadStage, LogEntry, LogSessionInfo, Notification, NotifyLevel, PackLogsRequest, PhoneLinkInfo,
+    ReadInspectorRequest, ReadInspectorResponse, ReadLogRequest, ReadLogResponse, Snapshot,
 };
 pub use mjai::{GameEndReason, GameMeta, MjaiEvent};

@@ -22,7 +22,7 @@ pub use merge::merge_into;
 pub use network::{GithubMirrorMode, NetworkConfig};
 pub use overlay::{OverlayConfig, TOP_N_MAX, TOP_N_MIN};
 pub use platform::{Platform, PlatformConfig};
-pub use proxy::ProxyConfig;
+pub use proxy::{PhoneConfig, ProxyConfig};
 pub use range::MsRange;
 
 use serde::{Deserialize, Serialize};

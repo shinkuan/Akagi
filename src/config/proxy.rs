@@ -42,6 +42,29 @@ pub struct ProxyConfig {
     /// browser under its own switch, `[capture.chromium] block_telemetry`.
     /// See `src/proxy/handler.rs`.
     pub block_telemetry: bool,
+    pub phone: PhoneConfig,
+}
+
+/// Lets a phone on the same network play through the proxy, connected with the
+/// WireGuard app. Runs in MITM mode. See `src/phone/README.md`.
+///
+/// The tunnel's keys are not here, because the whole config goes to the
+/// frontend. They are in `akagi-phone.toml` in `ca_dir`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PhoneConfig {
+    pub enabled: bool,
+    /// UDP port the phone connects to.
+    pub port: u16,
+}
+
+impl Default for PhoneConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 23411,
+        }
+    }
 }
 
 impl Default for ProxyConfig {
@@ -52,6 +75,7 @@ impl Default for ProxyConfig {
             ca_dir: PathBuf::from("./ca"),
             rewrite_certificate_report: true,
             block_telemetry: true,
+            phone: PhoneConfig::default(),
         }
     }
 }
@@ -83,5 +107,12 @@ mod tests {
                 .expect("older config must still parse");
         assert!(cfg.rewrite_certificate_report);
         assert!(cfg.block_telemetry);
+        assert_eq!(cfg.phone, PhoneConfig::default());
+    }
+
+    /// It opens a port to the network, so only the user turns it on.
+    #[test]
+    fn phone_link_is_off_by_default() {
+        assert!(!ProxyConfig::default().phone.enabled);
     }
 }

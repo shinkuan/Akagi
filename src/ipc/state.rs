@@ -18,6 +18,7 @@
 use crate::analysis::runner::AnalysisCache;
 use crate::autoplay::AutoplayContext;
 use crate::bot::{PythonRuntime, ServerMessages};
+use crate::capture::phone::SharedPhoneLink;
 use crate::config::AppConfig;
 use crate::event_bus::{
     AnalysisBus, BotResponseBus, BotStatusBus, CaptureStatusBus, HistoryBus, MjaiBus, NotifyBus,
@@ -89,6 +90,8 @@ pub struct AppState {
     /// The backend's task. Locked for as long as a backend is being started or
     /// replaced.
     pub capture_task: Arc<Mutex<Option<JoinHandle<()>>>>,
+    /// The phone link while the MITM backend runs one.
+    pub phone_link: SharedPhoneLink,
     /// Live game-state mirror. Future IPC commands lock this and call
     /// `snapshot()` to expose hands/scores/dora to the frontend.
     pub game_tracker: Arc<Mutex<GameTracker>>,
@@ -177,6 +180,7 @@ impl AppState {
             bot_status: Arc::new(RwLock::new(BotStatus::Idle)),
             capture_control: Arc::new(Mutex::new(CaptureControl::default())),
             capture_task: Arc::default(),
+            phone_link: SharedPhoneLink::default(),
             game_tracker,
             analysis_cache,
             history_store,
