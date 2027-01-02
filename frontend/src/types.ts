@@ -82,9 +82,18 @@ export type ChromiumConfig = {
   block_telemetry: boolean
 }
 
+/** Which HTTP exchanges the log keeps. Only the config file sets it. */
+export type HttpCaptureConfig = {
+  record_all: boolean
+  bodies: boolean
+  max_body_bytes: number
+  static_assets: boolean
+}
+
 export type CaptureConfig = {
   mode: CaptureMode
   chromium: ChromiumConfig
+  http: HttpCaptureConfig
 }
 
 export type DetectedBrowser = {

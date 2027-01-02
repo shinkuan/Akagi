@@ -44,6 +44,7 @@ function makeConfig(over: {
         extra_args: [],
         block_telemetry: true,
       },
+      http: { record_all: false, bodies: true, max_body_bytes: 262144, static_assets: false },
     },
     autoplay: {
       enabled: false,

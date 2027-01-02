@@ -1311,7 +1311,7 @@ function defaultDelayModel(): DelayModelConfig {
   }
 }
 
-function CaptureCard({
+export function CaptureCard({
   draft,
   setDraft,
 }: {
@@ -1358,18 +1358,12 @@ function CaptureCard({
   const setMode = (v: CaptureMode) =>
     setDraft({
       ...draft,
-      capture: {
-        mode: v,
-        chromium,
-      },
+      capture: { ...draft.capture, mode: v, chromium },
     })
   const setChromium = (patch: Partial<typeof chromium>) =>
     setDraft({
       ...draft,
-      capture: {
-        mode,
-        chromium: { ...chromium, ...patch },
-      },
+      capture: { ...draft.capture, mode, chromium: { ...chromium, ...patch } },
     })
 
   return (
