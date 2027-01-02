@@ -3,8 +3,8 @@ use http::uri::Authority;
 use hudsucker::{
     certificate_authority::CertificateAuthority,
     rcgen::{
-        string::Ia5String, BasicConstraints, CertificateParams, DistinguishedName, DnType, IsCa,
-        Issuer, KeyPair, KeyUsagePurpose, SanType,
+        string::Ia5String, BasicConstraints, CertificateParams, DistinguishedName, DnType,
+        ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, SanType,
     },
     rustls::{
         self,
@@ -155,6 +155,8 @@ fn leaf_params(host: &str) -> CertificateParams {
         }
     };
     params.subject_alt_names.push(san);
+    // iOS 13 and macOS 10.15 refuse a server certificate without it.
+    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     params
 }
 
@@ -268,5 +270,21 @@ mod tests {
             p.subject_alt_names.as_slice(),
             [SanType::DnsName(_)]
         ));
+    }
+
+    #[test]
+    fn leaf_certificate_says_it_is_for_a_server() {
+        let (cert_pem, key_pem, ..) = generate_ca().unwrap();
+        let key = KeyPair::from_pem(&key_pem).unwrap();
+        let issuer = Issuer::from_ca_cert_pem(&cert_pem, key).unwrap();
+        let ca = IpAwareAuthority::new(issuer, rustls::crypto::aws_lc_rs::default_provider());
+
+        let leaf = ca.gen_cert("game.example.com");
+        let (_, leaf) = x509_parser::parse_x509_certificate(&leaf).unwrap();
+        let usage = leaf.extended_key_usage().unwrap();
+        assert!(usage.expect("no extended key usage").value.server_auth);
+        let valid = leaf.validity();
+        let seconds = valid.not_after.timestamp() - valid.not_before.timestamp();
+        assert!(seconds <= 825 * 24 * 60 * 60, "{seconds}");
     }
 }
