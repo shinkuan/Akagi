@@ -38,7 +38,7 @@ If `ca_dir` is absolute, it's used as-is. If relative (default `./ca`), resoluti
 2. `<cwd>/<ca_dir>` if it exists
 3. Otherwise create at `<exe_dir>/<ca_dir>` (preferred), falling back to `<cwd>/<ca_dir>` if exe path is unavailable
 
-The proxy responds to `GET /ping` with `pong` — useful for liveness checks.
+The proxy responds to `GET /ping` with `pong` — useful for liveness checks. Only when the request is for the proxy itself: a game server's own `/ping` is forwarded. Riichi City chooses its server by the answers.
 
 ## Configuration
 

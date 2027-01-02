@@ -491,7 +491,9 @@ impl ProxyHandler {
 
 impl HttpHandler for ProxyHandler {
     async fn handle_request(&mut self, ctx: &HttpContext, req: Request<Body>) -> RequestOrResponse {
-        if req.uri().path() == "/ping" {
+        // Without an authority, the request is for the proxy itself. Riichi City
+        // measures its servers with a `/ping` of their own.
+        if req.uri().authority().is_none() && req.uri().path() == "/ping" {
             return Response::builder()
                 .status(StatusCode::OK)
                 .body(Body::from("pong"))
