@@ -39,7 +39,7 @@
 //! mid-kyoku has a complete stream to send — and shape it for the API in
 //! [`build_api_events`].
 
-use crate::bot::api::{ApiClient, Candidate};
+use crate::bot::api::{model_arg, ApiClient, Candidate};
 use crate::bot::runner::BotRunner;
 use crate::bot::server_message::ServerMessages;
 use crate::bot::types::BotResponse;
@@ -173,7 +173,7 @@ struct ApiSession {
     key: String,
     /// Proxy URL the client was built with; part of the rebuild key.
     proxy: String,
-    /// Model id to request; empty ⇒ let the server pick its game default.
+    /// Configured model id; empty ⇒ the plan's default (see [`model_arg`]).
     model: String,
     /// Raw `react_timeout_ms` the client's react timeout was built from; part
     /// of the rebuild key so editing the timeout re-applies on the next move.
@@ -406,7 +406,9 @@ impl NativeBot {
         let result = match self.api.as_ref() {
             Some(s) => {
                 let model = s.model.clone();
-                s.client.react(model_arg(&model), self.seat, events).await
+                s.client
+                    .react(model_arg(&model, self.num_players), self.seat, events)
+                    .await
             }
             None => return local_reply(local, self.seat),
         };
@@ -513,7 +515,9 @@ impl NativeBot {
         let result = {
             let s = self.api.as_ref()?;
             let model = s.model.clone();
-            s.client.react(model_arg(&model), self.seat, events).await
+            s.client
+                .react(model_arg(&model, self.num_players), self.seat, events)
+                .await
         };
         match result {
             Ok(resp) => {
@@ -540,12 +544,6 @@ impl NativeBot {
             }
         }
     }
-}
-
-/// The `model` argument for a react call: `None` when unset so the server
-/// falls back to its game default.
-fn model_arg(model: &str) -> Option<&str> {
-    (!model.is_empty()).then_some(model)
 }
 
 #[async_trait]
@@ -1095,9 +1093,17 @@ mod tests {
 
     /// Build the runner the way `build()` does (seeding the session silently).
     async fn bot_with(config: Arc<RwLock<AppConfig>>, notify: NotifyBus) -> NativeBot {
+        bot_for(4, config, notify).await
+    }
+
+    async fn bot_for(
+        num_players: u8,
+        config: Arc<RwLock<AppConfig>>,
+        notify: NotifyBus,
+    ) -> NativeBot {
         let initial = config.read().await.bot.api.clone();
         let messages = ServerMessages::new(notify.clone());
-        let mut bot = NativeBot::new(0, 4, config, notify, messages).unwrap();
+        let mut bot = NativeBot::new(0, num_players, config, notify, messages).unwrap();
         bot.apply_api_config(&initial, Announce::Silently);
         bot
     }
@@ -1107,6 +1113,44 @@ mod tests {
         vec![
             start_game_4p(0),
             start_kyoku_4p(),
+            MjaiEvent::Tsumo {
+                actor: 0,
+                pai: "5p".into(),
+            },
+        ]
+    }
+
+    /// [`opening`] for sanma.
+    fn opening_3p() -> Vec<MjaiEvent> {
+        let hand = [
+            "1m", "1m", "9m", "2p", "4p", "6p", "8p", "1s", "3s", "5s", "7s", "9s", "E",
+        ];
+        let hidden = vec!["?".to_string(); 13];
+        vec![
+            MjaiEvent::StartGame {
+                names: vec!["a".into(), "b".into(), "c".into()],
+                kyoku_first: None,
+                aka_flag: None,
+                id: Some(0),
+                num_players: 3,
+                game_meta: None,
+            },
+            MjaiEvent::StartKyoku {
+                bakaze: "E".into(),
+                dora_marker: "2p".into(),
+                kyoku: 1,
+                honba: 0,
+                kyotaku: 0,
+                oya: 0,
+                scores: vec![35000; 3],
+                tehais: vec![
+                    hand.iter().map(|s| s.to_string()).collect(),
+                    hidden.clone(),
+                    hidden,
+                ],
+                num_players: 3,
+                catch_up: 0,
+            },
             MjaiEvent::Tsumo {
                 actor: 0,
                 pai: "5p".into(),
@@ -1547,6 +1591,54 @@ mod tests {
             .filter(|n| n.id.as_deref() == Some("server-message:usage_near_limit"))
             .collect();
         assert_eq!(notices.len(), 1, "{notices:?}");
+    }
+
+    /// The server reads the game from the model name alone, so sanma with no
+    /// configured model must ask for `"3p"` on both calls of a reach two-step.
+    /// The `model_fallback` notice that id draws is expected, so not toasted.
+    #[tokio::test]
+    async fn sanma_without_a_model_asks_for_the_3p_default() {
+        let msg =
+            r#""message":{"level":"warning","code":"model_fallback","text":"No such model."}"#;
+        let (base, served) = mock_http(vec![
+            (
+                "200 OK",
+                format!(r#"{{"reaction":{{"type":"reach","actor":0}},{msg}}}"#),
+            ),
+            (
+                "200 OK",
+                format!(
+                    r#"{{"reaction":{{"type":"dahai","actor":0,"pai":"1p","tsumogiri":false}},{msg}}}"#
+                ),
+            ),
+        ]);
+        let notify = crate::event_bus::notify_bus();
+        let mut rx = notify.subscribe();
+        let mut bot = bot_for(3, cfg_api(&base), notify).await;
+
+        bot.react(&opening_3p()).await.unwrap();
+
+        let reqs = served.join().unwrap();
+        assert_eq!(reqs.len(), 2);
+        for r in &reqs {
+            assert!(r.contains(r#""model":"3p""#), "{r}");
+        }
+        assert!(rx.try_recv().is_err(), "the fallback was asked for");
+    }
+
+    /// 4p is what the server assumes, so the field stays omitted there.
+    #[tokio::test]
+    async fn yonma_without_a_model_omits_it() {
+        let (base, served) = mock_http(vec![(
+            "200 OK",
+            r#"{"reaction":{"type":"dahai","actor":0,"pai":"1m","tsumogiri":false}}"#.into(),
+        )]);
+        let mut bot = bot_with(cfg_api(&base), crate::event_bus::notify_bus()).await;
+
+        bot.react(&opening()).await.unwrap();
+
+        let reqs = served.join().unwrap();
+        assert!(!reqs[0].contains(r#""model""#), "{}", reqs[0]);
     }
 
     /// If the follow-up call dies, we must still name a discard (from the local

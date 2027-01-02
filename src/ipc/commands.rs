@@ -1644,21 +1644,13 @@ pub async fn native_api_review_history_game(
         ));
     }
 
-    // An omitted model resolves to the server's default **4p** model, which
-    // rejects a sanma stream — so a 3p game with no configured model falls
-    // back to the id `"3p"`, which the server documents as resolving to its
-    // default 3p model.
-    let configured = model.as_deref().map(str::trim).filter(|m| !m.is_empty());
-    let model = match configured {
-        Some(m) => Some(m.to_string()),
-        None if record.num_players == 3 => Some("3p".to_string()),
-        None => None,
-    };
+    let model =
+        crate::bot::api::model_arg(model.as_deref().unwrap_or_default(), record.num_players);
 
     crate::bot::api::ApiClient::new(&base_url, &key, proxy.as_deref().unwrap_or(""))
         .map_err(|e| format!("{e:#}"))?
         .with_messages(state.server_messages.clone())
-        .submit_review(model.as_deref(), Some(seat), events)
+        .submit_review(model, Some(seat), events)
         .await
         .map_err(|e| format!("{e:#}"))
 }
