@@ -12,6 +12,7 @@ pub mod history;
 pub mod inspector;
 pub mod ipc;
 pub mod logger;
+pub mod phone;
 pub mod platform;
 pub mod proxy;
 pub mod schema;

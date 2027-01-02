@@ -8,15 +8,16 @@ starts expanded). Two kinds of entry share the list:
   row. The version is cosmetic and does **not** gate visibility: entries
   are bundled into the build, so a client that can see an entry is already
   on the matching release (or newer) — there is nothing to hide.
-- **Product news** — no `version` (e.g. the AkagiMS launch).
+- **Product news** — no `version` (e.g. the AkagiMS launch, the iOS version).
 
 On launch the dialog compares the entry dates against the persisted
 `akagi.announcement.lastSeen` baseline and shows every entry newer than
 it (skip-level updates replay all missed announcements); with no baseline
 (fresh install / first run of the build that introduced this) it shows
-the newest few. Any close records the newest shown entry as seen.
-Settings → Updates → "Announcements" reopens the full history at any
-time.
+the newest few. Any close records the newest shown entry as seen, unless
+an unseen one was left out. Settings → Updates → "Announcements" reopens
+the full history at any time, and `openEntry(id)` opens a single entry,
+as the card on the overview does for the iOS version.
 
 ## Adding an announcement for a release (pre-release checklist)
 
@@ -35,6 +36,7 @@ that has no committed entry here.
      image: someScreenshot,     // optional: import from @/assets
      imageSize: 'small',        // optional: centred logo size, not full width
      link: 'https://…',         // optional: external action button
+     linkQr: true,              // optional: show the link as a QR code too
      features: [
        { icon: Rocket, key: 'tenhou_autoplay' },
        // 2–4 highlights is the sweet spot; icons come from lucide-react
@@ -46,8 +48,8 @@ that has no committed entry here.
    four** resources (`en.json`, `ja.json`, `zh-TW.json`, `zh-CN.json`):
    a `title` (the collapsed one-line summary, e.g. "In-app purchases:
    Alipay, Apple Pay, …"), a `<key>_title` + `<key>_desc` pair per
-   feature, plus `image_alt` when the entry has an `image` and
-   `link_label` when it has a `link`:
+   feature, plus `image_alt` when the entry has an `image`, `link_label`
+   when it has a `link`, and `qr_alt` + `qr_hint` with `linkQr`:
 
    ```jsonc
    "announcements": {

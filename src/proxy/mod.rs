@@ -5,6 +5,7 @@ mod handler;
 pub mod rewrite;
 mod upstream;
 
+pub use ca::ca_certificate;
 pub use handler::ProxyHandler;
 
 use crate::{

@@ -15,6 +15,9 @@
 //! `stage` without positional surprises.
 
 use serde::{Deserialize, Serialize};
+use std::net::Ipv4Addr;
+
+use crate::phone::DnsProblem;
 
 // ---------- Notification ----------
 
@@ -229,6 +232,37 @@ pub struct Snapshot {
     pub bot_status: BotStatus,
     pub capture_status: CaptureStatus,
     pub log_dir: PathBuf,
+}
+
+// ---------- Phone link ----------
+
+/// An address of this PC and the network adapter it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LanAddress {
+    pub ip: Ipv4Addr,
+    pub interface: String,
+}
+
+/// State of the phone link, for the dialog that sets a phone up. Has no `Debug`
+/// because `phone_config` holds the phone's private key.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct PhoneLinkInfo {
+    /// What the WireGuard app reads from the QR code. `None` if there is an
+    /// `error`.
+    pub phone_config: Option<String>,
+    pub error: Option<String>,
+    /// Where the phone downloads the CA certificate, once connected.
+    pub certificate_url: String,
+    /// Addresses to choose from, the likeliest first.
+    pub addresses: Vec<LanAddress>,
+    pub running: bool,
+    /// Why the link did not start.
+    pub start_error: Option<String>,
+    /// Seconds since the phone was last heard from. An idle phone reports every
+    /// 25 seconds, unless it sleeps.
+    pub last_seen_secs: Option<u64>,
+    /// Why the phone's other apps have no network, if that is known.
+    pub dns_problem: Option<DnsProblem>,
 }
 
 // ---------- Logs ----------

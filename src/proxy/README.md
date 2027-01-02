@@ -22,9 +22,13 @@ The refusal also pushes a **sticky `warn` toast** (id `proxy-loopback-connect`) 
 - `h2c.rs` — Cleartext HTTP/2 tunnels: `H2Tap`, a passive frame parser fed both directions that yields complete gRPC messages, and `relay`, which forwards them a whole frame at a time and can splice messages of its own into a client stream (`Splice`). See "Taken-over tunnels" below.
 - `upstream.rs` — Custom hyper-rustls connector used for the proxy → server leg. Skips server-cert validation (`NoVerify`) on purpose so we can talk to CDN IPs whose default cert covers only DNS hostnames, matching the game client's own loose validation. Replaces what hudsucker's `with_rustls_connector` would have given us. See the module-level doc for the threat-model justification.
 
+## A tunnel serves one host
+
+Over HTTP/2 a request inside an intercepted tunnel names its own host, and hudsucker forwards it there. `handle_request` therefore remembers the `CONNECT` target and answers `421` to anything else, including a nested `CONNECT`. Without this, whoever may open one tunnel (a phone on the phone link, for example) could reach every service this PC can. Tunnels to a bare IP address are exempt: redirectors open them, and the client inside may name the host it meant. The phone link opens tunnels by name, except for HoloMahjong, whose tunnels are never intercepted. Covered by `tests/proxy_tunnel_authority.rs`.
+
 ## CA Certificate
 
-On first run, a self-signed root CA is generated at `<ca_dir>/akagi-ca.{cer,crt,pem,der}` (default `./ca`), with the matching private key written as `akagi-ca.key` (PEM) and `akagi-ca.key.der` (DER). To intercept TLS traffic the user must trust the CA cert in their OS / browser store — pick whichever extension that store accepts (Windows commonly wants `.cer`/`.crt`/`.der`, Linux/Firefox `.pem`/`.crt`). Subsequent runs reuse the existing CA and back-fill any missing format files.
+On first run, a self-signed root CA is generated at `<ca_dir>/akagi-ca.{cer,crt,pem,der}` (default `./ca`), with the matching private key written as `akagi-ca.key` (PEM) and `akagi-ca.key.der` (DER). On Linux and macOS only the user can read the key, also in a file of their own that holds both; on Windows it has the permissions of the folder. To intercept TLS traffic the user must trust the CA cert in their OS / browser store — pick whichever extension that store accepts (Windows commonly wants `.cer`/`.crt`/`.der`, Linux/Firefox `.pem`/`.crt`). Subsequent runs reuse the existing CA and back-fill any missing format files.
 
 ### `ca_dir` resolution
 
@@ -34,7 +38,9 @@ If `ca_dir` is absolute, it's used as-is. If relative (default `./ca`), resoluti
 2. `<cwd>/<ca_dir>` if it exists
 3. Otherwise create at `<exe_dir>/<ca_dir>` (preferred), falling back to `<cwd>/<ca_dir>` if exe path is unavailable
 
-The proxy responds to `GET /ping` with `pong` — useful for liveness checks.
+Leaf certificates are marked for server authentication and last a year. iOS 13 and macOS 10.15 refuse any without that mark, or valid for more than 825 days.
+
+The proxy responds to `GET /ping` with `pong` — useful for liveness checks. Only when the request is for the proxy itself: a game server's own `/ping` is forwarded. Riichi City chooses its server by the answers.
 
 ## Configuration
 
@@ -46,6 +52,10 @@ enabled = true
 addr = "127.0.0.1:23410"
 ca_dir = "./ca"
 block_telemetry = true
+
+[proxy.phone]           # play on a phone, see src/phone/README.md
+enabled = false
+port = 23411            # UDP
 ```
 
 ## HTTP capture

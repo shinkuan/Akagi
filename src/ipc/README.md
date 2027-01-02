@@ -61,7 +61,7 @@ without waiting for the next event.
 | Command          | Args                  | Returns                  | Notes                        |
 |------------------|-----------------------|--------------------------|------------------------------|
 | `get_config`     | —                     | `AppConfig`              | Live read of in-memory config|
-| `update_config`  | `new_config`          | `()`                     | Persists to TOML; subsystems do **not** auto-restart. Does reconcile the overlay window against `overlay.*` |
+| `update_config`  | `new_config`          | `()`                     | Persists to TOML. Restarts the capture if `proxy`, `capture` or the platform changed; other subsystems do **not** auto-restart. Does reconcile the overlay window against `overlay.*` |
 | `set_overlay_enabled` | `enabled`        | `()`                     | Flips + persists `overlay.enabled` and opens/closes the window. Exists so the overlay's own close button doesn't have to round-trip a whole `AppConfig` |
 | `list_bots`      | —                     | `Vec<BotInfo>`           | Re-scans `cfg.bot.dir`       |
 | `set_active_bot` | `mode, name`          | `()`                     | Updates + persists `bot.active_4p` or `bot.active_3p` (`mode` ∈ `"4p"` / `"3p"`); empty `name` clears the slot |
@@ -72,6 +72,8 @@ without waiting for the next event.
 | `delete_bot`     | `name`                | `()`                     | Refuses if the bot is the active 4p/3p; refuses paths that escape `bot.dir` |
 | `start_proxy`    | —                     | `()` / `Err("…running")` | Spawns supervisor; idempotent guard |
 | `stop_proxy`     | —                     | `()`                     | Sends shutdown to current proxy task |
+| `phone_link_info` | `ip?`                | `PhoneLinkInfo`          | Whether the phone link runs or why it did not start, when the phone was last heard from, and the configuration for its QR code, or the `error` that prevents it. `ip` is the address of this PC to put there; without it, that of the network card with a gateway, before those of VPNs and virtual adapters. The configuration holds the phone's private key: never log it. Polled by the dialog |
+| `phone_link_reset_keys` | —              | `()`                     | New keys, so the old QR code stops working. Restarts the capture if it runs with the phone link turned on |
 | `get_status`     | —                     | `Snapshot`               | One-shot dump (config, bot_status, proxy_status, log_dir) |
 | `get_log_dir`    | —                     | `PathBuf`                | Current log session directory|
 

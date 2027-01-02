@@ -1,8 +1,8 @@
 # HoloMahjong bridge
 
 ホロじゃん / HoloMahjong (Aiming). 4- and 3-player, MITM only — the game is a
-native Windows client. Autoplay sends the client's own hub calls (see
-"Decision windows and our calls").
+native client for Windows, iOS and Android. Autoplay sends the client's own hub
+calls (see "Decision windows and our calls").
 
 ## Transport
 
@@ -22,7 +22,8 @@ intercepted, so the client does not need to trust Akagi's CA.
 
 The game has no proxy setting of its own; its TCP has to be redirected to
 Akagi's HTTP proxy (`[proxy] addr`) as `CONNECT`s — a per-process redirector on
-Windows, or e.g. proxychains when the client runs under Wine.
+Windows, or e.g. proxychains when the client runs under Wine. For a phone, the
+phone link does this (`src/phone/README.md`).
 
 ## Messages
 

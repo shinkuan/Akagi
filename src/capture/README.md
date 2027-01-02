@@ -10,7 +10,11 @@ running.
 
 - **`hudsucker_backend::HudsuckerBackend`** — Wraps the existing
   `crate::proxy::start_proxy`. The user routes traffic through the MITM
-  proxy by setting their system proxy and trusting the generated CA.
+  proxy by setting their system proxy and trusting the generated CA. With
+  `[proxy.phone] enabled` it also runs the phone link (`phone.rs`, which works
+  out the settings; the link itself is `crate::phone`). If the link cannot
+  start, the user gets a notice, the setup dialog shows the reason, and the
+  proxy runs without it.
 - **`chromium::ChromiumBackend`** — Launches a Chromium-family browser
   with `--user-data-dir=<our profile>` and intercepts WebSocket frames
   via the Chrome DevTools Protocol. No proxy / CA setup.
@@ -26,7 +30,9 @@ pub trait CaptureBackend: Send {
 ```
 
 `CaptureCtx` carries the buses and session. `ShutdownToken` is a
-cooperative cancellation handle wired to the supervisor.
+cooperative cancellation handle wired to the supervisor. Only one backend
+exists at a time: a restart waits until `run` has returned, so it must return
+soon after the shutdown.
 
 ## Adding a new backend
 

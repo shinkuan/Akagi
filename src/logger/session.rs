@@ -42,14 +42,21 @@ struct CompactNoSpans {
 }
 
 fn quiet_protocol_noise(filter: EnvFilter) -> EnvFilter {
-    // chromiumoxide 0.9 warns for harmless CDP event variants that it does not
-    // model. Akagi's own CDP loop reports terminal failures, so retain errors
-    // from the dependency instead of writing hundreds of identical warnings.
-    filter.add_directive(
-        "chromiumoxide::handler=error"
-            .parse()
-            .expect("static tracing directive"),
-    )
+    [
+        // chromiumoxide 0.9 warns for harmless CDP event variants that it does not
+        // model. Akagi's own CDP loop reports terminal failures, so retain errors
+        // from the dependency instead of writing hundreds of identical warnings.
+        "chromiumoxide::handler=error",
+        // Reports an idle tunnel as an error; the phone link logs connects itself.
+        "boringtun=off",
+        // Logs every packet.
+        "ipstack=error",
+        "hickory_resolver=error",
+    ]
+    .into_iter()
+    .fold(filter, |filter, directive| {
+        filter.add_directive(directive.parse().expect("static tracing directive"))
+    })
 }
 
 impl<S, N> FormatEvent<S, N> for CompactNoSpans
@@ -355,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn chromium_handler_warning_is_filtered_but_errors_and_app_warnings_remain() {
+    fn dependency_noise_is_filtered_but_errors_and_app_warnings_remain() {
         let output = SharedWriter::default();
         let subscriber = tracing_subscriber::registry().with(
             fmt::layer()
@@ -369,6 +376,10 @@ mod tests {
             tracing::warn!(target: "chromiumoxide::handler", "protocol noise");
             tracing::error!(target: "chromiumoxide::handler", "terminal chromium failure");
             tracing::warn!(target: "akagi::logger_test", "actionable app warning");
+            tracing::error!(target: "boringtun::noise::timers", "idle tunnel");
+            tracing::warn!(target: "ipstack", "tcp packet");
+            tracing::error!(target: "ipstack", "stack failure");
+            tracing::warn!(target: "hickory_resolver::system_conf", "odd resolv.conf");
         });
 
         let rendered = String::from_utf8(output.0.lock().expect("log buffer poisoned").to_vec())
@@ -376,5 +387,9 @@ mod tests {
         assert!(!rendered.contains("protocol noise"), "{rendered}");
         assert!(rendered.contains("terminal chromium failure"), "{rendered}");
         assert!(rendered.contains("actionable app warning"), "{rendered}");
+        assert!(!rendered.contains("idle tunnel"), "{rendered}");
+        assert!(!rendered.contains("tcp packet"), "{rendered}");
+        assert!(rendered.contains("stack failure"), "{rendered}");
+        assert!(!rendered.contains("odd resolv.conf"), "{rendered}");
     }
 }

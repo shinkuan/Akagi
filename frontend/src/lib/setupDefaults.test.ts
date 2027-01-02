@@ -15,7 +15,13 @@ function makeConfig(over: {
     },
     logging: { dir: '', level: 'info', all_level: 'warn' },
     platform: { kind: over.platform ?? 'Majsoul' },
-    proxy: { enabled: true, addr: '127.0.0.1:23410', ca_dir: '', block_telemetry: true },
+    proxy: {
+      enabled: true,
+      addr: '127.0.0.1:23410',
+      ca_dir: '',
+      block_telemetry: true,
+      phone: { enabled: false, port: 23411 },
+    },
     bot: {
       enabled: true,
       active_4p: 'akagi-native',
@@ -44,6 +50,7 @@ function makeConfig(over: {
         extra_args: [],
         block_telemetry: true,
       },
+      http: { record_all: false, bodies: true, max_body_bytes: 262144, static_assets: false },
     },
     autoplay: {
       enabled: false,

@@ -114,6 +114,9 @@ pub struct ProxyHandler {
     /// proxy shares, so the flow a reconnect opens carries on from what the
     /// dropped one saw. See `bridge::tenhou::journal`.
     tenhou_journal: crate::bridge::tenhou::journal::SharedJournal,
+    /// The `CONNECT` target of the tunnel this handler serves, if it is a name. hudsucker
+    /// clones the handler that answered the `CONNECT` for the requests inside.
+    tunnel: Option<Authority>,
 }
 
 impl ProxyHandler {
@@ -155,6 +158,7 @@ impl ProxyHandler {
             inject: autoplay.as_ref().map(|a| a.inject.clone()),
             holo: autoplay.as_ref().map(|a| a.holo.clone()),
             tenhou_journal: crate::bridge::tenhou::journal::new_shared(),
+            tunnel: None,
         })
     }
 
@@ -487,7 +491,9 @@ impl ProxyHandler {
 
 impl HttpHandler for ProxyHandler {
     async fn handle_request(&mut self, ctx: &HttpContext, req: Request<Body>) -> RequestOrResponse {
-        if req.uri().path() == "/ping" {
+        // Without an authority, the request is for the proxy itself. Riichi City
+        // measures its servers with a `/ping` of their own.
+        if req.uri().authority().is_none() && req.uri().path() == "/ping" {
             return Response::builder()
                 .status(StatusCode::OK)
                 .body(Body::from("pong"))
@@ -514,6 +520,28 @@ impl HttpHandler for ProxyHandler {
             req.version(),
             ctx.client_addr,
         );
+
+        // An HTTP/2 request names its own host. Our leaf certificates cover only
+        // the tunnel's host, so a client has no reason to ask for another.
+        if let Some(tunnel) = &self.tunnel {
+            if req.method() == Method::CONNECT || !same_host(tunnel, req.uri()) {
+                warn!(
+                    target: "akagi::proxy::forward",
+                    "refusing a request that leads out of the tunnel to {tunnel}",
+                );
+                return Response::builder()
+                    .status(StatusCode::MISDIRECTED_REQUEST)
+                    .body(Body::empty())
+                    .expect("static misdirected-request refusal must build")
+                    .into();
+            }
+        }
+        // A tunnel to a bare address is no promise about the host. Redirectors
+        // open those, and the client inside names the host it meant.
+        if req.method() == Method::CONNECT {
+            let target = req.uri().authority();
+            self.tunnel = target.filter(|to| !is_ip_literal_host(to.host())).cloned();
+        }
 
         // A game client never legitimately CONNECTs to loopback — the proxy
         // itself lives there. Seeing one means the user's redirector
@@ -1452,6 +1480,19 @@ fn header_contains<B>(req: &Request<B>, name: hyper::header::HeaderName, value: 
         v.as_bytes()
             .split(|&c| c == b',')
             .any(|part| part.trim_ascii().eq_ignore_ascii_case(value.as_bytes()))
+    })
+}
+
+/// Whether `uri` points at the host and port `tunnel` was opened for.
+fn same_host(tunnel: &Authority, uri: &Uri) -> bool {
+    let default_port = match uri.scheme_str() {
+        Some("http") => 80,
+        _ => 443,
+    };
+    uri.authority().is_some_and(|authority| {
+        authority == tunnel
+            || authority.host().eq_ignore_ascii_case(tunnel.host())
+                && authority.port_u16().unwrap_or(default_port) == tunnel.port_u16().unwrap_or(443)
     })
 }
 

@@ -125,4 +125,26 @@ describe('announcementStore', () => {
       'news',
     ])
   })
+
+  it('keeps the unseen entries unseen when a single entry is opened first', async () => {
+    localStorage.setItem(LAST_SEEN_KEY, '2026-08-01')
+    const store = await freshStore([V360, V350, NEWS])
+    store.getState().prepareLaunch()
+    store.getState().openEntry('v3_6_0')
+    expect(store.getState().open).toBe(true)
+    expect(store.getState().entries.map((e) => e.id)).toEqual(['v3_6_0'])
+
+    store.getState().close()
+    expect(localStorage.getItem(LAST_SEEN_KEY)).toBe('2026-08-01')
+    store.getState().prepareLaunch()
+    expect(store.getState().entries.map((e) => e.id)).toEqual(['v3_6_0', 'v3_5_0', 'news'])
+  })
+
+  it('marks a single entry as seen when it is the only unseen one', async () => {
+    localStorage.setItem(LAST_SEEN_KEY, '2026-08-12')
+    const store = await freshStore([V360, V350, NEWS])
+    store.getState().openEntry('v3_6_0')
+    store.getState().close()
+    expect(localStorage.getItem(LAST_SEEN_KEY)).toBe('2026-09-01')
+  })
 })

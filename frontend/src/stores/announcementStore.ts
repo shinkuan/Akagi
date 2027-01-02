@@ -35,7 +35,9 @@ type AnnouncementStore = {
   showLaunch: () => void
   /** Settings entry point: browse the full announcement history. */
   openHistory: () => void
-  /** Any close (Got it / X / Esc / outside click) marks the shown entries seen. */
+  /** Opens a single entry. */
+  openEntry: (id: string) => void
+  /** Any close (Got it / X / Esc / outside click) marks the shown entries seen, if none was left out. */
   close: () => void
 }
 
@@ -60,14 +62,22 @@ export const useAnnouncementStore = create<AnnouncementStore>((set, get) => ({
     set({ entries: [...ANNOUNCEMENTS], open: true })
   },
 
+  openEntry: (id) => {
+    set({ entries: ANNOUNCEMENTS.filter((e) => e.id === id), open: true })
+  },
+
   close: () => {
     set((s) => {
       // The newest shown entry's date becomes the baseline. Only ever
       // advance: the history view can show older entries the user has
       // already seen, and closing it must not regress the baseline.
       const newest = s.entries[0]?.date ?? null
+      // A single opened entry must not mark unseen ones it left out.
+      const allShown = selectUnseenEntries(ANNOUNCEMENTS, s.lastSeenDate).every((e) =>
+        s.entries.includes(e),
+      )
       const advance =
-        newest !== null && (s.lastSeenDate === null || newest > s.lastSeenDate)
+        allShown && newest !== null && (s.lastSeenDate === null || newest > s.lastSeenDate)
       if (advance) {
         try {
           localStorage.setItem(LAST_SEEN_KEY, newest)
