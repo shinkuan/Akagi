@@ -22,7 +22,7 @@ async function freshStore() {
   return mod
 }
 
-describe('uiPrefsStore AkagiMS promo card state', () => {
+describe('uiPrefsStore promo card state', () => {
   beforeEach(() => {
     stubLocalStorage()
   })
@@ -39,6 +39,16 @@ describe('uiPrefsStore AkagiMS promo card state', () => {
 
     const restarted = await freshStore()
     expect(restarted.useUiPrefsStore.getState().akagimsCardDismissed).toBe(true)
+  })
+
+  it('dismisses each card on its own', async () => {
+    const { useUiPrefsStore } = await freshStore()
+    useUiPrefsStore.getState().markAkagimsCardDismissed()
+    expect(useUiPrefsStore.getState().iosCardDismissed).toBe(false)
+    useUiPrefsStore.getState().markIosCardDismissed()
+
+    const restarted = await freshStore()
+    expect(restarted.useUiPrefsStore.getState().iosCardDismissed).toBe(true)
   })
 
   it('keeps the card flag independent of dashboard onboarding', async () => {

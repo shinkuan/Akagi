@@ -8,9 +8,17 @@ import { useCaptureStore } from '@/stores/captureStore'
 import { useConfigStore } from '@/stores/configStore'
 import { useAnalysisStore } from '@/stores/analysisStore'
 import { useUiPrefsStore } from '@/stores/uiPrefsStore'
+import { useAnnouncementStore } from '@/stores/announcementStore'
+import { AKAGI_IOS_ENTRY_ID } from '@/announcements/entries'
 import { fmtTime } from '@/lib/format'
 import { AkagiWordmark } from '@/components/BrandLogo'
-import { AKAGIMS_DOWNLOAD_URL, AKAGIMS_GITHUB_URL, openExternal } from '@/lib/external'
+import { QrCode } from '@/components/QrCode'
+import {
+  AKAGI_IOS_SHORTCUT_URL,
+  AKAGIMS_DOWNLOAD_URL,
+  AKAGIMS_GITHUB_URL,
+  openExternal,
+} from '@/lib/external'
 import akagimsScreenshot from '@/assets/akagims-fullauto.jpg'
 
 const DOT: Record<string, string> = {
@@ -96,13 +104,34 @@ export function Overview() {
       </div>
 
       <AkagiMsPromoCard />
+      <IosPromoCard />
     </div>
   )
 }
 
-// Dismissible AkagiMS promo — the persistent, quieter counterpart to the
-// one-time announcement dialog (the sidebar footer link stays even after
-// this card is closed).
+function IosPromoCard() {
+  const { t } = useTranslation()
+  const dismissed = useUiPrefsStore((s) => s.iosCardDismissed)
+  const dismiss = useUiPrefsStore((s) => s.markIosCardDismissed)
+  const openEntry = useAnnouncementStore((s) => s.openEntry)
+  if (dismissed) return null
+
+  return (
+    <PromoCard
+      title={t('announcements.akagi_ios.card_title')}
+      description={t('announcements.akagi_ios.card_desc')}
+      onDismiss={dismiss}
+      visual={
+        <QrCode value={AKAGI_IOS_SHORTCUT_URL} title={t('announcements.entries.akagi_ios.qr_alt')} />
+      }
+    >
+      <Button size="sm" variant="outline" onClick={() => openEntry(AKAGI_IOS_ENTRY_ID)}>
+        {t('announcements.akagi_ios.details')}
+      </Button>
+    </PromoCard>
+  )
+}
+
 function AkagiMsPromoCard() {
   const { t } = useTranslation()
   const dismissed = useUiPrefsStore((s) => s.akagimsCardDismissed)
@@ -110,17 +139,11 @@ function AkagiMsPromoCard() {
   if (dismissed) return null
 
   return (
-    <Card className="relative overflow-hidden">
-      <Button
-        variant="ghost"
-        size="icon"
-        className="absolute right-2 top-2 h-7 w-7 text-muted-foreground hover:text-foreground"
-        onClick={dismiss}
-        aria-label={t('announcements.akagims.card_dismiss')}
-      >
-        <X className="h-4 w-4" />
-      </Button>
-      <CardContent className="flex flex-col sm:flex-row items-start gap-4 pt-6">
+    <PromoCard
+      title={t('announcements.akagims.card_title')}
+      description={t('announcements.akagims.card_desc')}
+      onDismiss={dismiss}
+      visual={
         <button
           type="button"
           className="shrink-0 w-full sm:w-56 cursor-pointer"
@@ -133,22 +156,53 @@ function AkagiMsPromoCard() {
             className="w-full rounded-md border border-border"
           />
         </button>
+      }
+    >
+      <Button size="sm" onClick={() => openExternal(AKAGIMS_DOWNLOAD_URL)} className="gap-1.5">
+        <Download className="h-4 w-4" />
+        {t('announcements.akagims.view_download')}
+      </Button>
+      <Button size="sm" variant="outline" onClick={() => openExternal(AKAGIMS_GITHUB_URL)}>
+        GitHub
+      </Button>
+    </PromoCard>
+  )
+}
+
+// Dismissible promo — the persistent, quieter counterpart to the one-time
+// announcement dialog.
+function PromoCard({
+  title,
+  description,
+  visual,
+  onDismiss,
+  children,
+}: {
+  title: string
+  description: string
+  visual: React.ReactNode
+  onDismiss: () => void
+  /** Buttons. */
+  children: React.ReactNode
+}) {
+  const { t } = useTranslation()
+  return (
+    <Card className="relative overflow-hidden">
+      <Button
+        variant="ghost"
+        size="icon"
+        className="absolute right-2 top-2 h-7 w-7 text-muted-foreground hover:text-foreground"
+        onClick={onDismiss}
+        aria-label={`${t('announcements.akagims.card_dismiss')}: ${title}`}
+      >
+        <X className="h-4 w-4" />
+      </Button>
+      <CardContent className="flex flex-col sm:flex-row items-start gap-4 pt-6">
+        {visual}
         <div className="min-w-0 flex flex-col gap-2">
-          <div className="text-sm font-semibold">{t('announcements.akagims.card_title')}</div>
-          <p className="text-xs text-muted-foreground">{t('announcements.akagims.card_desc')}</p>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <Button size="sm" onClick={() => openExternal(AKAGIMS_DOWNLOAD_URL)} className="gap-1.5">
-              <Download className="h-4 w-4" />
-              {t('announcements.akagims.view_download')}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => openExternal(AKAGIMS_GITHUB_URL)}
-            >
-              GitHub
-            </Button>
-          </div>
+          <div className="text-sm font-semibold">{title}</div>
+          <p className="text-xs text-muted-foreground">{description}</p>
+          <div className="flex flex-wrap gap-2 pt-1">{children}</div>
         </div>
       </CardContent>
     </Card>

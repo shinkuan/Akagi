@@ -1035,6 +1035,11 @@
     "cancel_confirm": "キャンセルする"
   },
   "announcements": {
+    "akagi_ios": {
+      "card_title": "Akagi iOS 版：iPhone だけで候補を表示",
+      "card_desc": "PC は不要です。候補はゲーム画面に重なる小さなウィンドウに表示されます。雀魂と麻雀一番街に対応しています。iPhone のカメラで QR コードを読み取ってショートカットを追加し、実行して手順に従ってください。",
+      "details": "詳細"
+    },
     "akagims": {
       "card_title": "AkagiMS — 雀魂専用のスタンドアロン版",
       "card_desc": "ゲームクライアント内蔵、全自動プレイ、セットアップ不要。ダウンロードして解凍、実行するだけ。",
@@ -1050,6 +1055,16 @@
       "settings_button": "お知らせ"
     },
     "entries": {
+      "akagi_ios": {
+        "title": "Akagi iOS 版：iPhone だけで候補を表示",
+        "no_pc_title": "PC は不要",
+        "no_pc_desc": "iPhone だけで使えます。対局中、候補はゲーム画面に重なる小さなウィンドウに表示されます。",
+        "games_title": "雀魂と麻雀一番街に対応",
+        "games_desc": "候補を表示するだけで、自動では打ちません。MJOT の API キーを入力するとサーバーの AI を、キーがなければ iPhone 上のローカルモデルを使います。",
+        "qr_alt": "Akagi ショートカットの QR コード",
+        "qr_hint": "iPhone のカメラでこの QR コードを読み取り、ショートカットを追加して実行してください。",
+        "link_label": "ショートカットのページを開く"
+      },
       "v3_10_0": {
         "title": "MJOT Max プラン、雀魂ページの表示維持",
         "image_alt": "MJOT クラウド AI のロゴ",

@@ -71,6 +71,7 @@ describe('ANNOUNCEMENTS data', () => {
         for (const f of e.features) needed.push(`${f.key}_title`, `${f.key}_desc`)
         if (e.image) needed.push('image_alt')
         if (e.link) needed.push('link_label')
+        if (e.linkQr) needed.push('qr_alt', 'qr_hint')
         for (const leaf of needed) {
           const value = strings[leaf]
           expect(

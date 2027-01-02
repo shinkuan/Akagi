@@ -1035,6 +1035,11 @@
     "cancel_confirm": "取消校準"
   },
   "announcements": {
+    "akagi_ios": {
+      "card_title": "Akagi iOS 版：只用 iPhone 就能看建議",
+      "card_desc": "不需要電腦，打牌時建議會出現在浮於遊戲畫面上的小視窗。支援雀魂和麻雀一番街。請用 iPhone 的相機掃描 QR Code 加入捷徑，再執行它，照著步驟安裝。",
+      "details": "詳細說明"
+    },
     "akagims": {
       "card_title": "AkagiMS — 專為雀魂打造的獨立版",
       "card_desc": "內建遊戲客戶端、全自動打牌、即開即用。下載、解壓、執行就好。",
@@ -1050,6 +1055,16 @@
       "settings_button": "公告"
     },
     "entries": {
+      "akagi_ios": {
+        "title": "Akagi iOS 版：只用 iPhone 就能看建議",
+        "no_pc_title": "不需要電腦",
+        "no_pc_desc": "有 iPhone 就能使用，打牌時建議會出現在浮於遊戲畫面上的小視窗。",
+        "games_title": "支援雀魂和麻雀一番街",
+        "games_desc": "只顯示建議，不會自動打牌。輸入 MJOT 的 API key 會使用伺服器的 AI，沒有的話使用手機上的本機模型。",
+        "qr_alt": "Akagi 捷徑的 QR Code",
+        "qr_hint": "用 iPhone 的相機掃描這個 QR Code，加入捷徑後執行。",
+        "link_label": "開啟捷徑的網頁"
+      },
       "v3_10_0": {
         "title": "MJOT Max 方案,雀魂頁面可見性提醒",
         "image_alt": "MJOT 雲端 AI 標誌",

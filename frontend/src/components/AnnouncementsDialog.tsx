@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { QrCode } from '@/components/QrCode'
 import { cn } from '@/lib/utils'
 import { type AnnouncementEntry } from '@/announcements/entries'
 import { useAnnouncementStore } from '@/stores/announcementStore'
@@ -28,7 +29,8 @@ const OPEN_DELAY_MS = 1500
  *    bundled entry the user hasn't seen yet — skip-level updates replay
  *    all the versions in between. Any close records the newest shown
  *    entry as seen, so it shows once per new announcement.
- *  - history: Settings → Updates → "Announcements" re-opens the full list.
+ *  - history: Settings → Updates → "Announcements" re-opens the full list,
+ *    and the iOS card on the overview a single entry.
  */
 export function AnnouncementsDialog() {
   const { t } = useTranslation()
@@ -192,6 +194,17 @@ function AnnouncementRow({
               )
             })}
           </ul>
+          {entry.link && entry.linkQr && (
+            <div className="flex flex-wrap items-center gap-4">
+              <QrCode
+                value={entry.link}
+                title={t(`announcements.entries.${entry.id}.qr_alt`)}
+              />
+              <p className="min-w-0 flex-1 text-sm">
+                {t(`announcements.entries.${entry.id}.qr_hint`)}
+              </p>
+            </div>
+          )}
           {entry.link && (
             <Button
               size="sm"

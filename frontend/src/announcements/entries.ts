@@ -15,10 +15,11 @@ import {
   RefreshCw,
   SearchCheck,
   SlidersHorizontal,
+  Smartphone,
   Zap,
 } from 'lucide-react'
 
-import { AKAGIMS_DOWNLOAD_URL } from '@/lib/external'
+import { AKAGI_IOS_SHORTCUT_URL, AKAGIMS_DOWNLOAD_URL } from '@/lib/external'
 import akagimsScreenshot from '@/assets/akagims-fullauto.jpg'
 import mjotlogodarkbg from '@/assets/mjot-logo-dark-bg.png'
 
@@ -55,8 +56,13 @@ export type AnnouncementEntry = {
   imageSize?: 'full' | 'small'
   /** Optional external action URL; requires `<id>.link_label`. */
   link?: string
+  /** Show `link` as a QR code too, for one that is opened on a phone. */
+  linkQr?: boolean
   features: AnnouncementFeature[]
 }
+
+/** The card on the overview opens this entry. */
+export const AKAGI_IOS_ENTRY_ID = 'akagi_ios'
 
 /**
  * All in-app announcements, newest first. Add an entry (plus locale
@@ -65,6 +71,16 @@ export type AnnouncementEntry = {
  * committed entry here. See README.md in this directory for the workflow.
  */
 export const ANNOUNCEMENTS: AnnouncementEntry[] = [
+  {
+    id: AKAGI_IOS_ENTRY_ID,
+    date: '2027-01-02',
+    link: AKAGI_IOS_SHORTCUT_URL,
+    linkQr: true,
+    features: [
+      { icon: Smartphone, key: 'no_pc' },
+      { icon: Gamepad2, key: 'games' },
+    ],
+  },
   {
     id: 'v3_10_0',
     date: '2026-12-13',

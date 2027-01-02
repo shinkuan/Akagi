@@ -15,6 +15,7 @@ const ONBOARDED_KEY = 'akagi.dashboard.onboarded'
 // system — see announcementStore — so only the card state remains here;
 // its former `akagi.announcement.akagims{,.shows}` keys are abandoned.)
 const AKAGIMS_CARD_KEY = 'akagi.announcement.akagims.card'
+const IOS_CARD_KEY = 'akagi.announcement.ios.card'
 
 export const SCALE_MIN = 0.7
 export const SCALE_MAX = 1.5
@@ -64,6 +65,9 @@ type UiPrefsStore = {
   /** Whether the Overview AkagiMS promo card has been dismissed. */
   akagimsCardDismissed: boolean
   markAkagimsCardDismissed: () => void
+  /** The same for the card about the iOS version. */
+  iosCardDismissed: boolean
+  markIosCardDismissed: () => void
 }
 
 export const useUiPrefsStore = create<UiPrefsStore>((set) => ({
@@ -98,5 +102,10 @@ export const useUiPrefsStore = create<UiPrefsStore>((set) => ({
   markAkagimsCardDismissed: () => {
     storeFlag(AKAGIMS_CARD_KEY)
     set({ akagimsCardDismissed: true })
+  },
+  iosCardDismissed: loadFlag(IOS_CARD_KEY),
+  markIosCardDismissed: () => {
+    storeFlag(IOS_CARD_KEY)
+    set({ iosCardDismissed: true })
   },
 }))

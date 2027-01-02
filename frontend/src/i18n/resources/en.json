@@ -1035,6 +1035,11 @@
     "cancel_confirm": "Cancel calibration"
   },
   "announcements": {
+    "akagi_ios": {
+      "card_title": "Akagi for iOS: suggestions with only an iPhone",
+      "card_desc": "No PC needed. The suggestions appear in a small window over the game. Works with Mahjong Soul and Riichi City. Scan the QR code with the camera of your iPhone to add the shortcut, then run it and follow the steps.",
+      "details": "Details"
+    },
     "akagims": {
       "card_title": "AkagiMS — the standalone app for Mahjong Soul",
       "card_desc": "Embedded game client, full-auto play, zero setup. Download, unzip, run.",
@@ -1050,6 +1055,16 @@
       "settings_button": "Announcements"
     },
     "entries": {
+      "akagi_ios": {
+        "title": "Akagi for iOS: suggestions with only an iPhone",
+        "no_pc_title": "No PC needed",
+        "no_pc_desc": "The iPhone you play on is enough. The suggestions appear in a small window over the game while you play.",
+        "games_title": "For Mahjong Soul and Riichi City",
+        "games_desc": "It only shows suggestions and does not play by itself. With an MJOT API key it uses the AI on the server, without one a local model on the phone.",
+        "qr_alt": "QR code of the Akagi shortcut",
+        "qr_hint": "Scan this QR code with the camera of your iPhone, add the shortcut and run it.",
+        "link_label": "Open the page of the shortcut"
+      },
       "v3_10_0": {
         "title": "MJOT Max plan, keeping the Mahjong Soul page visible",
         "image_alt": "The MJOT cloud AI logo",

@@ -1035,6 +1035,11 @@
     "cancel_confirm": "取消校准"
   },
   "announcements": {
+    "akagi_ios": {
+      "card_title": "Akagi iOS 版：只用 iPhone 就能看建议",
+      "card_desc": "不需要电脑，打牌时建议会出现在浮于游戏画面上的小窗口。支持雀魂和麻雀一番街。请用 iPhone 的相机扫描二维码添加快捷指令，再运行它，按步骤安装。",
+      "details": "详细说明"
+    },
     "akagims": {
       "card_title": "AkagiMS — 专为雀魂打造的独立版",
       "card_desc": "内置游戏客户端、全自动打牌、开箱即用。下载、解压、运行就好。",
@@ -1050,6 +1055,16 @@
       "settings_button": "公告"
     },
     "entries": {
+      "akagi_ios": {
+        "title": "Akagi iOS 版：只用 iPhone 就能看建议",
+        "no_pc_title": "不需要电脑",
+        "no_pc_desc": "有 iPhone 就能使用，打牌时建议会出现在浮于游戏画面上的小窗口。",
+        "games_title": "支持雀魂和麻雀一番街",
+        "games_desc": "只显示建议，不会自动打牌。输入 MJOT 的 API key 会使用服务器的 AI，没有的话使用手机上的本地模型。",
+        "qr_alt": "Akagi 快捷指令的二维码",
+        "qr_hint": "用 iPhone 的相机扫描这个二维码，添加快捷指令后运行。",
+        "link_label": "打开快捷指令的网页"
+      },
       "v3_10_0": {
         "title": "MJOT Max 套餐,雀魂页面可见性提醒",
         "image_alt": "MJOT 云端 AI 标识",
