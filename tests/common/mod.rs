@@ -19,7 +19,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{oneshot, Notify};
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+pub const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Body the stub upstream returns — the shape of the route-topology
 /// response the game actually fetches, which is one of the things that
@@ -200,6 +200,11 @@ impl Harness {
 
     pub fn url(&self, path: &str) -> String {
         format!("http://127.0.0.1:{}{path}", self.upstream_port)
+    }
+
+    /// The proxy's CA certificate, DER-encoded.
+    pub fn ca(&self) -> Vec<u8> {
+        std::fs::read(self._tmp.path().join("ca/akagi-ca.der")).expect("the proxy wrote its CA")
     }
 
     pub fn host(&self) -> String {

@@ -104,6 +104,7 @@ tokio = { version = "1", features = ["net"] }
 # The certificate-report test stands up a real TLS origin, so the proxy's
 # upstream verifier has a genuine certificate to observe and record.
 tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs"] }
+hyper-util = { version = "0.1.20", default-features = false, features = ["tokio"] }
 
 # chromiumoxide 0.9.1 auto-attaches with `waitForDebuggerOnStart: true`, then
 # resumes and detaches a paused service worker in one go. When the worker's

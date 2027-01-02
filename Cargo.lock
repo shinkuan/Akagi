@@ -47,6 +47,7 @@ dependencies = [
  "http-body-util",
  "hudsucker",
  "hyper-rustls",
+ "hyper-util",
  "loona-hpack",
  "minisign-verify",
  "mlua",
